@@ -89,7 +89,14 @@ Notification isolation, and why it is built this way: the SDK's handler sends `n
 - CIMD transport (`src/cimd-fetch.ts`): only `https://` on the default port, no credentials in the URL, no IP literals, no `localhost` or internal-looking names; `redirect: "manual"`, and **301, 302, 303, 307 and 308 are refused** while **304 Not Modified passes through** (Better Auth revalidates a cached document with `If-None-Match`). The plugin enforces the timeout, the size limit and the document checks. Tests: each redirect status, 304, 200, nine unsafe URLs, and a complete OAuth flow for a CIMD client.
 - The server logs which method a client used: `{"event":"oauth_authorize","method":"cimd","clientIdUrl":...}` or `"method":"registered_client_id"`, and `{"event":"oauth_client_registration","method":"dcr"}`.
 - **Observed live so far:** the smoke script registered through DCR (`oauth_client_registration` `dcr`, then `oauth_authorize` `registered_client_id`), as expected for a script with no metadata URL.
-- **What Claude and ChatGPT actually used:** _PENDING (learner): read from `npx wrangler tail learn-mcp-step-04` while connecting each client._
+- **What Claude and ChatGPT actually used: both CIMD, no DCR.** Read on 2026-12-07 from the live D1 `oauthClient` table (read-only query, no secret columns):
+
+  | Client | `client_id` (metadata document URL) | Redirect URI | First seen (UTC) |
+  | --- | --- | --- | --- |
+  | ChatGPT | `https://chatgpt.com/oauth/client.json` | `https://chatgpt.com/connector_platform_oauth_redirect` | 2026-12-07 07:29:03 |
+  | Claude | `https://claude.ai/oauth/mcp-oauth-client-metadata` | `https://claude.ai/api/mcp/auth_callback` | 2026-12-07 07:29:33 |
+
+  So DCR was used only by the smoke script. Since both clients use CIMD, turning DCR off would now close limitation 2 below (not done in this step).
 
 ## Security review
 
