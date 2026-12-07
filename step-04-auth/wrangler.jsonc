@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while graded.
+  "name": "learn-mcp-step-04",
+  "main": "src/index.ts",
+  // Today's date in UTC. No Node.js compatibility flag is needed: it is on by
+  // default for compatibility dates from 2026-08-04.
+  "compatibility_date": "2026-12-07",
+  "vars": {
+    // The Worker's public origin. Better Auth uses it as the OAuth issuer base,
+    // and the MCP resource (the token audience) is this URL plus /mcp.
+    // Local dev overrides it in .dev.vars (http://localhost:8787).
+    "BETTER_AUTH_URL": "https://learn-mcp-step-04.asfaqasim145.workers.dev"
+  },
+  // Notes stay in Workers KV, in this step's own namespace (learn-mcp-step-04-notes),
+  // never step 03's. The ID comes from `wrangler kv namespace create
+  // learn-mcp-step-04-notes`, checked with `wrangler kv namespace list`. Not a secret.
+  // Local dev and tests use a local emulation and never contact Cloudflare.
+  "kv_namespaces": [{ "binding": "NOTES", "id": "03f42d4d29ae42dd8753c6cd12164d62" }],
+  // D1 holds auth data only: users, sessions, companies, members, OAuth clients,
+  // tokens, consents and signing keys. The ID comes from
+  // `wrangler d1 create learn-mcp-step-04-auth`, checked with `wrangler d1 list`. Not a secret.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "c54327d4-52da-4f0a-8899-4a6473e4bdf7",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
