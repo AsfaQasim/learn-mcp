@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while graded.
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // Today's date in UTC. No Node.js compatibility flag is needed: it is on by
+  // default for compatibility dates from 2026-08-04.
+  "compatibility_date": "2026-12-07",
+  "vars": {
+    // The Worker's public origin. Better Auth uses it as the OAuth issuer base,
+    // and the MCP resource (the token audience) is this URL plus /mcp.
+    // Local dev overrides it in .dev.vars (http://localhost:8787).
+    "BETTER_AUTH_URL": "https://learn-mcp-step-05.asfaqasim145.workers.dev"
+  },
+  // D1 holds auth data only: users, sessions, companies, members, OAuth clients,
+  // tokens, consents and signing keys. This step has its own database, never
+  // step 04's. The ID comes from `wrangler d1 create learn-mcp-step-05-auth`,
+  // checked with `wrangler d1 list`. Not a secret.
+  // Business data (sales) lives in Neon Postgres, reached through the
+  // DATABASE_URL secret (`wrangler secret put DATABASE_URL`), never in this file.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      // Local dev and tests use a local emulation and never contact Cloudflare.
+      "database_id": "3877872d-f759-4b34-936e-9f1f52cc4fc3",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

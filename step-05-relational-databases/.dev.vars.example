@@ -1,0 +1,10 @@
+# Copy to .dev.vars for `npm run dev`. Never commit .dev.vars.
+# Local origin of the Worker (wrangler dev). The deployed value lives in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787
+# At least 32 random bytes. Generate one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+# In production set it with `npx wrangler secret put BETTER_AUTH_SECRET`, never in a file.
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+# The POOLED connection string of your step-05-dev Neon branch (host contains -pooler).
+# In production set the step-05-prod branch's pooled string with `npx wrangler secret put DATABASE_URL`.
+DATABASE_URL=postgresql://USER:PASSWORD@ep-example-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require

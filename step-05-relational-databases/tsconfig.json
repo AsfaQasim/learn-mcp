@@ -1,0 +1,17 @@
+{
+  // TypeScript only type-checks this project (noEmit). Wrangler bundles the code with esbuild,
+  // and Node runs the scripts directly (it strips the types), so scripts import with .ts extensions.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["./worker-configuration.d.ts", "node"],
+    "strict": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "auth.cli.ts", "worker-configuration.d.ts"]
+}

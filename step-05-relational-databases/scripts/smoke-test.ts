@@ -1,0 +1,238 @@
+/**
+ * End-to-end check of a running step 5 server over real HTTP, outside Vitest.
+ *
+ *   node scripts/smoke-test.ts http://localhost:8787 [--seed dev]
+ *   node scripts/smoke-test.ts https://learn-mcp-step-05.<subdomain>.workers.dev [--seed prod --confirm-production]
+ *
+ * It runs the real OAuth flow (DCR client, PKCE, sign-up page, consent, token)
+ * for two NEW synthetic users, Alice and Bob (random @example.test emails and a
+ * random password that is never printed), then checks:
+ *   - anonymous /mcp gets 401 with a protected-resource challenge, and discovery works
+ *   - the four tools are listed, all read-only; describe_schema reads the live schema
+ *   - a new company with no data gets empty answers, never another company's
+ *   - with --seed: Alice's company gets the demo data (scripts/lib/seed.ts, through
+ *     the branch's DIRECT string in .env.neon); her answers, compare_designs and the
+ *     ten questions work; Bob, in his own company, still sees none of it
+ *   - Alice (admin) invites Bob into her company; Bob reconnects choosing it, sees
+ *     Alice's company's sales, is refused list_company_members (member)
+ *   - promotion, demotion and removal take effect on Bob's next request (same token)
+ * The two synthetic accounts stay in D1 (and, with --seed, their synthetic sales in Neon).
+ * Tokens, cookies, passwords and connection strings are never printed.
+ *
+ * Plain TypeScript that Node 24 runs directly (type stripping): no build step.
+ */
+import { existsSync } from "node:fs";
+import pg from "pg";
+import { QUESTIONS } from "../src/questions.ts";
+import { connect, type Connection, type FetchFn } from "../test/oauth-flow.ts";
+import { directUrl, guardProduction, type Target } from "./lib/neon-env.ts";
+import { copyDemoData } from "./lib/seed.ts";
+
+const args = process.argv.slice(2);
+const base = (args[0] ?? "").replace(/\/+$/, "").replace(/\/mcp$/, "");
+if (!base || base.startsWith("--")) {
+  console.error("Usage: node scripts/smoke-test.ts <server-origin> [--seed dev|prod [--confirm-production]]");
+  process.exit(2);
+}
+const seedIndex = args.indexOf("--seed");
+const seedTarget = seedIndex >= 0 ? (args[seedIndex + 1] as Target) : undefined;
+if (seedTarget) {
+  if (seedTarget !== "dev" && seedTarget !== "prod") throw new Error("--seed takes dev or prod");
+  guardProduction(seedTarget, args.includes("--confirm-production"));
+  if (existsSync(".env.neon")) process.loadEnvFile(".env.neon");
+}
+
+const ENVELOPE = {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientCapabilities": {},
+  "io.modelcontextprotocol/clientInfo": { name: "smoke-test", version: "1.0.0" },
+};
+
+let failures = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  if (!ok) failures++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+}
+
+const http: FetchFn = (input, init) => fetch(input, init);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Copies the demo data into one company, through the branch's direct connection string (never printed). */
+async function seed(target: Target, orgId: string): Promise<number> {
+  const client = new pg.Client({ connectionString: directUrl(target) });
+  client.on("error", () => {});
+  await client.connect();
+  try {
+    return (await copyDemoData(client, orgId)).copied;
+  } finally {
+    await client.end();
+  }
+}
+
+type Rows = Record<string, unknown>[];
+const rowsOf = (r: { reply?: Reply }) => ((r.reply?.result?.structuredContent as { rows?: Rows } | undefined)?.rows ?? []);
+
+interface Reply {
+  result?: { content?: { text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; tools?: { name: string }[]; resources?: { uri: string }[]; contents?: { text?: string }[]; messages?: unknown[] };
+  error?: { code: number; message: string };
+}
+
+async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}): Promise<{ status: number; reply?: Reply; headers: Headers }> {
+  const res = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": method,
+      ...(typeof params.name === "string" ? { "mcp-name": params.name } : {}),
+      ...(method === "resources/read" && typeof params.uri === "string" ? { "mcp-name": params.uri } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: ENVELOPE } }),
+  });
+  const text = await res.text();
+  let reply: Reply | undefined;
+  try {
+    reply = JSON.parse(text) as Reply;
+  } catch {
+    reply = undefined;
+  }
+  return { status: res.status, reply, headers: res.headers };
+}
+
+const tool = (token: string, name: string, args: Record<string, unknown> = {}) => rpc(token, "tools/call", { name, arguments: args });
+const text = (r: { reply?: Reply }) => r.reply?.result?.content?.[0]?.text ?? r.reply?.error?.message ?? "";
+const claims = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString()) as Record<string, unknown>;
+
+function account(label: string) {
+  const id = crypto.randomUUID().slice(0, 8);
+  return { email: `smoke-${label}-${id}@example.test`, password: `pw-${crypto.randomUUID()}`, name: `Smoke ${label} ${id}` };
+}
+
+async function orgPost(conn: Connection, path: string, body: Record<string, unknown>) {
+  const res = await fetch(`${base}/api/auth/organization${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base, cookie: conn.cookie },
+    body: JSON.stringify(body),
+  });
+  return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+
+async function memberIdOf(admin: Connection, orgId: unknown, email: string): Promise<string | undefined> {
+  const res = await fetch(`${base}/api/auth/organization/list-members?organizationId=${encodeURIComponent(String(orgId))}`, {
+    headers: { origin: base, cookie: admin.cookie },
+  });
+  const body = (await res.json()) as { members?: { id: string; user?: { email?: string } }[] };
+  return body.members?.find((m) => m.user?.email === email)?.id;
+}
+
+async function main() {
+  console.log(`Server: ${base}`);
+
+  // 1. Anonymous request and discovery.
+  const anon = await rpc(undefined, "tools/list");
+  const challenge = anon.headers.get("www-authenticate") ?? "";
+  check("anonymous /mcp is 401", anon.status === 401, `HTTP ${anon.status}`);
+  check("401 names the protected-resource metadata", challenge.includes(`resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`));
+  const prm = (await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json()) as { resource?: string; authorization_servers?: string[] };
+  check("protected-resource metadata", prm.resource === `${base}/mcp` && prm.authorization_servers?.[0] === `${base}/api/auth`);
+  const as = (await (await fetch(`${base}/.well-known/oauth-authorization-server/api/auth`)).json()) as Record<string, unknown>;
+  check("authorization-server metadata (PKCE S256, CIMD, DCR)", JSON.stringify(as.code_challenge_methods_supported) === '["S256"]' && as.client_id_metadata_document_supported === true && typeof as.registration_endpoint === "string");
+
+  // 2. Two new users through the real OAuth flow (spaced out for the sign-in rate limit).
+  const a = account("alice");
+  const b = account("bob");
+  const alice = await connect(http, base, a, { mode: "sign-up" });
+  check("Alice signed up through OAuth", !!alice.accessToken, alice.pages.join(" -> "));
+  await sleep(4_000);
+  const bob = await connect(http, base, b, { mode: "sign-up" });
+  check("Bob signed up through OAuth", !!bob.accessToken, bob.pages.join(" -> "));
+  const ac = claims(alice.accessToken);
+  check("token audience is this /mcp", [ac.aud].flat().includes(`${base}/mcp`));
+  check("Alice and Bob each got their own company", claims(bob.accessToken).org_id !== ac.org_id);
+
+  // 3. The tools, and a new company with no data.
+  const tools = await rpc(alice.accessToken, "tools/list");
+  const listed4 = tools.reply?.result?.tools ?? [];
+  check("tools/list has the 4 tools", listed4.map((t) => t.name).sort().join(",") === "answer_business_question,compare_designs,describe_schema,list_company_members");
+  const schema = await tool(alice.accessToken, "describe_schema");
+  const tables = ((schema.reply?.result?.structuredContent as { tables?: { table: string; primaryKey: string[] }[] } | undefined)?.tables ?? []);
+  check("describe_schema reads 6 tables from Neon", tables.length === 6, tables.map((t) => t.table).join(", ") || text(schema).slice(0, 80));
+  check("every primary key starts with org_id", tables.length > 0 && tables.every((t) => t.primaryKey[0] === "org_id"));
+  const emptyAnswer = await tool(bob.accessToken, "answer_business_question", { question: "best_customers" });
+  check("Bob's new company has no sales (empty answer, no error)", !emptyAnswer.reply?.result?.isError && rowsOf(emptyAnswer).length === 0, text(emptyAnswer).slice(0, 80));
+  const adminList = await tool(alice.accessToken, "list_company_members");
+  check("Alice (admin of her personal company) can list members", !adminList.reply?.result?.isError, text(adminList).split("\n")[0]);
+  const sqlTry = await tool(alice.accessToken, "answer_business_question", { question: "SELECT * FROM customers" });
+  check("SQL in place of a question is refused", (sqlTry.reply?.result?.isError ?? !!sqlTry.reply?.error) === true);
+
+  // 4. With --seed: Alice's company gets the demo data; Bob's does not.
+  if (seedTarget) {
+    const copied = await seed(seedTarget, String(ac.org_id));
+    check("seeded Alice's company with the demo data", copied > 1000, `${copied} rows`);
+    const best = await tool(alice.accessToken, "answer_business_question", { question: "best_customers", limit: 3 });
+    check("Alice best_customers returns 3 rows", rowsOf(best).length === 3, rowsOf(best).map((r) => r.customer).join(", "));
+    let allTen = true;
+    for (const q of QUESTIONS) {
+      const r = await tool(alice.accessToken, "answer_business_question", { question: q, from: "2026-01-01", to: "2026-11-30" });
+      if (r.reply?.result?.isError) {
+        allTen = false;
+        console.log(`  ${q}: ${text(r).slice(0, 100)}`);
+      }
+    }
+    check("all ten questions answer without error", allTen);
+    const cities = await tool(alice.accessToken, "compare_designs", { comparison: "customer_cities" });
+    check("compare_designs finds Ali Traders in two cities", text(cities).includes("Ali Traders") && text(cities).includes("Hyderabad, Karachi"));
+    const bobBest = await tool(bob.accessToken, "answer_business_question", { question: "best_customers" });
+    check("Bob (another company) still sees no sales", rowsOf(bobBest).length === 0 && !JSON.stringify(bobBest.reply).includes("Ali Traders"));
+  } else {
+    console.log("INFO  run with --seed dev|prod to check answers on the demo data");
+  }
+
+  // 5. Roles: Alice invites Bob as a member of her company.
+  const invite = await orgPost(alice, "/invite-member", { email: b.email, role: "member", organizationId: ac.org_id });
+  check("Alice invites Bob as member", invite.ok, `HTTP ${invite.status}`);
+  const accept = await orgPost(bob, "/accept-invitation", { invitationId: invite.body.id });
+  check("Bob accepts the invitation", accept.ok, `HTTP ${accept.status}`);
+  await sleep(4_000);
+  const bobInA = await connect(http, base, b, { mode: "sign-in", companyId: String(ac.org_id), clientId: bob.clientId });
+  check("Bob reconnects and chooses Alice's company", claims(bobInA.accessToken).org_id === ac.org_id, bobInA.pages.join(" -> "));
+  const refused = await tool(bobInA.accessToken, "list_company_members");
+  check("member Bob is refused list_company_members (403-style)", refused.reply?.result?.isError === true && text(refused).includes("403"));
+  if (seedTarget) {
+    const bobInABest = await tool(bobInA.accessToken, "answer_business_question", { question: "best_customers", limit: 3 });
+    check("in Alice's company, Bob reads the company's sales", rowsOf(bobInABest).length === 3);
+  }
+  const listed = await tool(alice.accessToken, "list_company_members");
+  check("admin Alice sees exactly 2 members", (listed.reply?.result?.structuredContent as { total?: number } | undefined)?.total === 2);
+
+  // 6. Role changes take effect on Bob's next request, with the same token.
+  const bobMemberId = await memberIdOf(alice, ac.org_id, b.email);
+  const promote = await orgPost(alice, "/update-member-role", { memberId: bobMemberId, role: "admin", organizationId: ac.org_id });
+  check("Alice promotes Bob to admin", promote.ok, `HTTP ${promote.status}`);
+  const asAdmin = await tool(bobInA.accessToken, "list_company_members");
+  check("promoted Bob's SAME token can now list members", asAdmin.reply?.result?.isError !== true);
+  const demote = await orgPost(alice, "/update-member-role", { memberId: bobMemberId, role: "member", organizationId: ac.org_id });
+  check("Alice demotes Bob to member", demote.ok, `HTTP ${demote.status}`);
+  const again = await tool(bobInA.accessToken, "list_company_members");
+  check("demoted Bob is refused again", again.reply?.result?.isError === true);
+  const selfPromote = await orgPost(bobInA, "/update-member-role", { memberId: bobMemberId, role: "admin", organizationId: ac.org_id });
+  check("member Bob cannot promote himself", !selfPromote.ok, `HTTP ${selfPromote.status}`);
+
+  // 7. Removal takes effect on Bob's next request, with the same token.
+  const removed = await orgPost(alice, "/remove-member", { memberIdOrEmail: b.email, organizationId: ac.org_id });
+  check("Alice removes Bob", removed.ok, `HTTP ${removed.status}`);
+  const after = await rpc(bobInA.accessToken, "tools/list");
+  check("removed Bob's token is refused with 403", after.status === 403, `HTTP ${after.status}`);
+
+  console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILED`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((error: unknown) => {
+  // Error messages from the helper name endpoints and statuses, never secrets.
+  console.error("Smoke test stopped:", error instanceof Error ? error.message : String(error));
+  process.exit(1);
+});
