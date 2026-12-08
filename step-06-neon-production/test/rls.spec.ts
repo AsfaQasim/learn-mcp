@@ -1,0 +1,366 @@
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import { copyDemoData, DEMO_ORG } from "../scripts/lib/seed";
+import { forTenant, type Query } from "../src/db";
+import { CATALOG, TOOLS_WITHOUT_NEON, type CatalogEntry } from "./catalog";
+import { rpc } from "./mcp";
+import { asConnector, loadTinyCompany, sqlState, withAppClient, withTestDb } from "./pg";
+
+/**
+ * Row-level security and the gaps around it (book lessons 19.8 to 19.12), against the run's
+ * real Postgres database, attacked as the CONNECTOR role, the role the Worker uses.
+ *
+ * The data matrix acts as company A against every table and every tool query and must find
+ * nothing of company B's or the demo company's. Three planted bugs prove what it can and
+ * cannot catch:
+ *   1. a policy whose WITH CHECK is true          -> the matrix catches it (write probes)
+ *   2. a query run outside forTenant (no company)  -> the matrix catches it (A sees nothing of its own)
+ *   3. a tool query with no org_id in its WHERE   -> the matrix CANNOT catch it (row-level
+ *      security still hides B's rows), so the query check catches it: once by running every
+ *      tool query as a role that bypasses row-level security, once by reading the source.
+ */
+
+const A = "matrix-company-a";
+const B = "matrix-company-b";
+// Markers that exist only in company B's rows and only in the demo company's rows.
+const B_MARK = "LEAK-B";
+const DEMO_MARK = "Ali Traders";
+const CONNECTOR = "stockroom_app";
+
+const BUSINESS_TABLES = [
+  "public.categories",
+  "public.customers",
+  "public.products",
+  "public.orders",
+  "public.order_items",
+  "staging.flat_sales",
+  "staging.sales_1nf",
+  "staging.orders_2nf",
+  "staging.products_2nf",
+  "staging.order_lines_2nf",
+] as const;
+
+/** Runs a tool query for one company, the way a tool would. */
+type Runner = <T>(orgId: string, work: (query: Query) => Promise<T>) => Promise<T>;
+
+/** The correct way: forTenant as the connector role. */
+const viaForTenant: Runner = (orgId, work) => forTenant(env.TEST_APP_URL, { orgId }, "matrix", "read", work);
+
+/** PLANTED BUG 2: a query outside forTenant, so no company is set for its transaction. */
+const outsideForTenant: Runner = (_orgId, work) =>
+  withAppClient(async (client) => {
+    await client.query("BEGIN READ ONLY");
+    try {
+      return await work(async (sql, params = []) => (await client.query(sql, params as unknown[])).rows);
+    } finally {
+      await client.query("ROLLBACK");
+    }
+  });
+
+/** PLANTED BUG 3: a tool query that forgot its org_id filter (its joins still match org_id). */
+const UNSCOPED_SQL = `SELECT o.order_no, c.name AS customer
+  FROM orders o JOIN customers c ON c.org_id = o.org_id AND c.customer_id = o.customer_id
+  ORDER BY o.order_date DESC LIMIT 50`;
+const unscopedEntry: CatalogEntry = { name: "planted:list_orders_without_org_filter", tool: "list_orders", run: (query) => query(UNSCOPED_SQL) };
+
+const leaksIn = (output: unknown): string[] => {
+  const text = JSON.stringify(output);
+  return [B_MARK, DEMO_MARK, B, DEMO_ORG].filter((mark) => text.includes(mark));
+};
+
+const ownerCount = (table: string, orgId: string) =>
+  withTestDb(async (client) => (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE org_id = $1`, [orgId])).rows[0]!.n);
+
+/** Each write probe: an attempt, as company A, to write a row for company B. */
+const WRITE_PROBES: { name: string; sql: string }[] = [
+  { name: "orders: insert a row for B", sql: `INSERT INTO orders (org_id, order_id, order_no, customer_id, order_date) VALUES ('${B}', 990001, 'SO-990001', 1, current_date)` },
+  { name: "order_items: insert a row for B", sql: `INSERT INTO order_items (org_id, order_id, line_no, product_id, quantity, unit_price) VALUES ('${B}', 1, 99, 1, 1, 1)` },
+  { name: "orders: move B's rows", sql: `UPDATE orders SET order_date = order_date WHERE org_id = '${B}'` },
+  { name: "orders: delete B's rows", sql: `DELETE FROM orders WHERE org_id = '${B}'` },
+  { name: "customers: insert a row for B", sql: `INSERT INTO customers (org_id, customer_id, name, email, city) VALUES ('${B}', 990, 'X', 'x@b.example', 'Lahore')` },
+];
+
+/**
+ * The data matrix. Returns every failure it finds; an empty list means no leak.
+ * `runner` and `catalog` exist only so the planted bugs can be injected.
+ */
+async function runMatrix(options: { runner?: Runner; catalog?: CatalogEntry[] } = {}): Promise<string[]> {
+  const runner = options.runner ?? viaForTenant;
+  const catalog = options.catalog ?? CATALOG;
+  const failures: string[] = [];
+
+  for (const table of BUSINESS_TABLES) {
+    // Reads as company A: none of anyone else's rows, all of its own.
+    const seen = await asConnector(A, async (c) =>
+      (await c.query<{ other: number; own: number }>(
+        `SELECT count(*) FILTER (WHERE org_id <> $1)::int AS other, count(*) FILTER (WHERE org_id = $1)::int AS own FROM ${table}`,
+        [A],
+      )).rows[0]!,
+    );
+    if (seen.other !== 0) failures.push(`${table}: company A read ${seen.other} rows of other companies`);
+    const own = await ownerCount(table, A);
+    if (seen.own !== own) failures.push(`${table}: company A saw ${seen.own} of its own ${own} rows`);
+    // No company set: nothing at all (fail closed).
+    const none = await asConnector(null, async (c) => (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`)).rows[0]!.n);
+    if (none !== 0) failures.push(`${table}: ${none} rows visible with no company set`);
+  }
+
+  for (const probe of WRITE_PROBES) {
+    const state = await asConnector(A, (c) => sqlState(c.query(probe.sql)));
+    // 42501: refused by a policy (new row violates row-level security) or by a missing privilege.
+    if (state !== "42501") failures.push(`write probe "${probe.name}" was not refused (SQLSTATE ${state ?? "none: it succeeded"})`);
+  }
+  // And A may still write its OWN rows (the policy must not block everything).
+  const ownWrite = await asConnector(A, (c) =>
+    sqlState(c.query(`INSERT INTO orders (org_id, order_id, order_no, customer_id, order_date) VALUES ($1, 990001, 'SO-990001', 1, current_date)`, [A])),
+  );
+  if (ownWrite !== undefined) failures.push(`company A could not write its own order (SQLSTATE ${ownWrite})`);
+
+  for (const entry of catalog) {
+    const output = await runner(A, (query) => entry.run(query, A));
+    const leaks = leaksIn(output);
+    if (leaks.length) failures.push(`${entry.name}: output contains ${leaks.join(", ")}`);
+    // Positive checks: A must see its own data through the tools.
+    if (entry.name === "list_orders" && (output as { matching: { orders: number } }).matching.orders !== 3) {
+      failures.push("list_orders: company A did not see its own 3 orders");
+    }
+    if (entry.name === "create_order:customer" && (output as unknown[]).length !== 1) {
+      failures.push("create_order:customer: company A could not find its own customer 1");
+    }
+  }
+  return failures;
+}
+
+/** The query check: every tool query, run for company A as a role that BYPASSES row-level security. */
+async function runQueryCheck(catalog: CatalogEntry[] = CATALOG): Promise<string[]> {
+  const failures: string[] = [];
+  for (const entry of catalog) {
+    const output = await withTestDb(async (client) => {
+      await client.query("BEGIN READ ONLY");
+      try {
+        await client.query("SELECT set_config('app.tenant_id', $1, true)", [A]);
+        return await entry.run(async (sql, params = []) => (await client.query(sql, params as unknown[])).rows, A);
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    });
+    const leaks = leaksIn(output);
+    if (leaks.length) failures.push(`${entry.name}: without row-level security it returns ${leaks.join(", ")}`);
+  }
+  return failures;
+}
+
+// The static half of the query check: every SQL statement in the Worker's source whose main
+// table (after FROM, INTO or UPDATE) is a business table must COMPARE org_id with a parameter
+// (org_id = $N), or be an INSERT that sets org_id. Merely mentioning org_id is not enough:
+// PLANTED BUG 3 mentions it in its JOIN (c.org_id = o.org_id) and still reads every company.
+// Queries are read as assembled: ${NAME} is replaced by that constant from the same file, and
+// a constant used only as such a fragment is checked inside every query that uses it.
+const ROOT_REF = /\b(?:FROM|INTO|UPDATE)\s+(?:staging\.)?(?:categories|customers|products|orders|order_items|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf)\b/i;
+const SCOPED = /\borg_id\s*=\s*\$\d+|\bINSERT\s+INTO\s+[\w.]+\s*\([^)]*\borg_id\b/i;
+
+function findUnscopedQueries(sources: Record<string, string>): string[] {
+  const found: string[] = [];
+  for (const [file, text] of Object.entries(sources)) {
+    const constants = new Map<string, string>();
+    for (const m of text.matchAll(/const\s+(\w+)\s*=\s*(?:`([^`]*)`|"([^"\n]*)")/g)) constants.set(m[1]!, m[2] ?? m[3] ?? "");
+    const fragmentBodies = new Set(
+      [...text.matchAll(/\$\{(\w+)\}/g)].map((m) => m[1]!).filter((name) => constants.has(name)).map((name) => constants.get(name)!),
+    );
+    const expand = (sql: string) => {
+      for (let depth = 0; depth < 3; depth++) sql = sql.replace(/\$\{(\w+)\}/g, (all, name: string) => constants.get(name) ?? all);
+      return sql;
+    };
+    for (const match of text.matchAll(/`([^`]*)`|"([^"\n]*)"/g)) {
+      const literal = match[1] ?? match[2] ?? "";
+      if (fragmentBodies.has(literal)) continue;
+      const sql = expand(literal);
+      if (ROOT_REF.test(sql) && !SCOPED.test(sql)) found.push(`${file}: ${sql.replace(/\s+/g, " ").slice(0, 90)}`);
+    }
+  }
+  return found;
+}
+
+beforeAll(async () => {
+  await loadTinyCompany(A);
+  // Company B: a copy of the demo data, with every name marked so a leak is easy to spot.
+  await withTestDb(async (client) => {
+    await copyDemoData(client, B);
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [B]);
+    await client.query(`UPDATE customers SET name = '${B_MARK} ' || name WHERE org_id = $1`, [B]);
+    await client.query(`UPDATE products SET name = '${B_MARK} ' || name WHERE org_id = $1`, [B]);
+    await client.query(
+      `UPDATE staging.flat_sales SET customer_name = '${B_MARK} ' || customer_name, product_name = '${B_MARK} ' || product_name WHERE org_id = $1`,
+      [B],
+    );
+    await client.query("COMMIT");
+  });
+});
+
+describe("the connector role cannot skip row-level security", () => {
+  it("has no BYPASSRLS, no SUPERUSER, no CREATEROLE or CREATEDB, and inherits no role", async () => {
+    const role = await withTestDb(async (c) =>
+      (await c.query("SELECT rolbypassrls, rolsuper, rolcreaterole, rolcreatedb, rolinherit, rolcanlogin FROM pg_roles WHERE rolname = $1", [CONNECTOR]))
+        .rows[0],
+    );
+    expect(role).toEqual({ rolbypassrls: false, rolsuper: false, rolcreaterole: false, rolcreatedb: false, rolinherit: false, rolcanlogin: true });
+  });
+
+  it("is not a member of neon_superuser or of any role that reads or writes all data", async () => {
+    const memberships = await withTestDb(async (c) =>
+      (await c.query<{ role: string; member: boolean }>(
+        `SELECT r AS role, pg_has_role($1, r, 'MEMBER') AS member
+         FROM unnest(ARRAY['neon_superuser', 'pg_read_all_data', 'pg_write_all_data', 'neondb_owner']) AS r
+         WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r)`,
+        [CONNECTOR],
+      )).rows,
+    );
+    expect(memberships.length).toBeGreaterThan(0);
+    for (const m of memberships) expect(m.member, m.role).toBe(false);
+  });
+
+  it("the Worker really connects as the connector role", async () => {
+    const who = await forTenant(env.TEST_APP_URL, { orgId: A }, "whoami", "read", (q) => q<{ who: string }>("SELECT current_user AS who"));
+    expect(who[0]?.who).toBe(CONNECTOR);
+  });
+
+  it("cannot change the schema or read the migration history", async () => {
+    expect(await asConnector(A, (c) => sqlState(c.query("CREATE TABLE public.probe (id int)")))).toBe("42501");
+    expect(await asConnector(A, (c) => sqlState(c.query("ALTER TABLE orders DISABLE ROW LEVEL SECURITY")))).toBe("42501");
+    expect(await asConnector(A, (c) => sqlState(c.query("DROP POLICY tenant_isolation ON orders")))).toBe("42501");
+    expect(await asConnector(A, (c) => sqlState(c.query("SELECT * FROM public.schema_migrations")))).toBe("42501");
+  });
+});
+
+describe("row-level security is forced on every business table", () => {
+  it("every table with an org_id column, including any added later, has RLS enabled and forced", async () => {
+    const tables = await withTestDb(async (c) =>
+      (await c.query<{ name: string; rls: boolean; forced: boolean }>(
+        `SELECT n.nspname || '.' || cl.relname AS name, cl.relrowsecurity AS rls, cl.relforcerowsecurity AS forced
+         FROM information_schema.columns col
+         JOIN pg_namespace n ON n.nspname = col.table_schema
+         JOIN pg_class cl ON cl.relnamespace = n.oid AND cl.relname = col.table_name AND cl.relkind = 'r'
+         WHERE col.column_name = 'org_id' AND col.table_schema IN ('public', 'staging')
+         ORDER BY 1`,
+      )).rows,
+    );
+    expect(tables.map((t) => t.name).sort()).toEqual([...BUSINESS_TABLES].sort());
+    for (const t of tables) expect({ name: t.name, rls: t.rls, forced: t.forced }).toEqual({ name: t.name, rls: true, forced: true });
+  });
+
+  it("each table has exactly one policy, for every role and command, with USING and WITH CHECK on app.tenant_id", async () => {
+    const policies = await withTestDb(async (c) =>
+      (await c.query<{ name: string; roles: string[]; cmd: string; qual: string; with_check: string }>(
+        // roles is a name[]; pg returns that type as the raw text "{public}", so cast it to text[].
+        `SELECT schemaname || '.' || tablename AS name, roles::text[] AS roles, cmd, qual, with_check FROM pg_policies
+         WHERE schemaname IN ('public', 'staging') ORDER BY 1`,
+      )).rows,
+    );
+    expect(policies.map((p) => p.name).sort()).toEqual([...BUSINESS_TABLES].sort());
+    const expected = "(org_id = current_setting('app.tenant_id'::text, true))";
+    for (const p of policies) {
+      expect({ name: p.name, roles: p.roles, cmd: p.cmd, qual: p.qual, with_check: p.with_check }).toEqual({
+        name: p.name,
+        roles: ["public"],
+        cmd: "ALL",
+        qual: expected,
+        with_check: expected,
+      });
+    }
+  });
+});
+
+describe("the gaps row-level security does not cover (lesson 19.10)", () => {
+  it("neither role may TRUNCATE a business table (row-level security does not apply to TRUNCATE)", async () => {
+    const rows = await withTestDb(async (c) =>
+      (await c.query<{ t: string; connector: boolean; owner: boolean }>(
+        `SELECT t, has_table_privilege($1, t, 'TRUNCATE') AS connector, has_table_privilege(current_user, t, 'TRUNCATE') AS owner
+         FROM unnest($2::text[]) AS t`,
+        [CONNECTOR, [...BUSINESS_TABLES]],
+      )).rows,
+    );
+    for (const r of rows) expect({ t: r.t, connector: r.connector, owner: r.owner }).toEqual({ t: r.t, connector: false, owner: false });
+    expect(await asConnector(A, (c) => sqlState(c.query("TRUNCATE orders CASCADE")))).toBe("42501");
+  });
+
+  it("no SECURITY DEFINER function, no view that is not security_invoker and no materialized view in the business schemas", async () => {
+    const found = await withTestDb(async (c) => ({
+      definers: (await c.query(
+        `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname IN ('public', 'staging') AND p.prosecdef`,
+      )).rows,
+      views: (await c.query(
+        `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname IN ('public', 'staging')
+           AND (c.relkind = 'm' OR (c.relkind = 'v' AND NOT coalesce('security_invoker=true' = ANY (c.reloptions), false)))`,
+      )).rows,
+    }));
+    expect(found).toEqual({ definers: [], views: [] });
+  });
+});
+
+// One matrix run opens about 50 short connections to Neon (every table read three ways, every
+// write probe, every tool query), so from a distant region it takes over a minute.
+const MATRIX_TIMEOUT = 300_000;
+
+describe("the data matrix (lesson 19.12)", () => {
+  it("covers every tool that reads Neon", async () => {
+    const listed = ((await rpc(1, "tools/list")).result?.tools ?? []).map((t) => t.name);
+    const covered = new Set(CATALOG.map((e) => e.tool));
+    expect(listed.filter((name) => !TOOLS_WITHOUT_NEON.includes(name) && !covered.has(name))).toEqual([]);
+  });
+
+  it("finds nothing of another company's, in any table or tool query, and company A still sees its own data", async () => {
+    expect(await runMatrix()).toEqual([]);
+  }, MATRIX_TIMEOUT);
+
+  it("PLANTED BUG 1: a policy whose WITH CHECK is true is caught by the matrix's write probes", async () => {
+    await withTestDb((c) => c.query("ALTER POLICY tenant_isolation ON orders WITH CHECK (true)"));
+    let failures: string[];
+    try {
+      failures = await runMatrix({ catalog: [] });
+    } finally {
+      await withTestDb((c) => c.query("ALTER POLICY tenant_isolation ON orders WITH CHECK (org_id = current_setting('app.tenant_id', true))"));
+    }
+    expect(failures).toContain('write probe "orders: insert a row for B" was not refused (SQLSTATE none: it succeeded)');
+    // Removed again: the matrix passes.
+    expect(await runMatrix({ catalog: [] })).toEqual([]);
+  }, MATRIX_TIMEOUT);
+
+  it("PLANTED BUG 2: a query outside forTenant is caught by the matrix (company A sees nothing of its own)", async () => {
+    const failures = await runMatrix({ runner: outsideForTenant });
+    expect(failures).toContain("list_orders: company A did not see its own 3 orders");
+    expect(failures).toContain("create_order:customer: company A could not find its own customer 1");
+    // It fails closed, not open: even outside forTenant, nothing of B's comes back.
+    expect(failures.filter((f) => f.includes("output contains"))).toEqual([]);
+  }, MATRIX_TIMEOUT);
+
+  it("PLANTED BUG 3: a query with no org_id filter is NOT caught by the matrix, because row-level security still hides B", async () => {
+    expect(await runMatrix({ catalog: [unscopedEntry] })).toEqual([]);
+  }, MATRIX_TIMEOUT);
+});
+
+describe("the query check catches what the matrix cannot", () => {
+  it("the owner role used for the check really bypasses row-level security (otherwise the check would prove nothing)", async () => {
+    const owner = await withTestDb(async (c) => (await c.query("SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user")).rows[0]);
+    expect(owner).toEqual({ rolbypassrls: true });
+  });
+
+  it("every tool query filters by company on its own, without row-level security", async () => {
+    expect(await runQueryCheck()).toEqual([]);
+  });
+
+  it("PLANTED BUG 3 is caught: run without row-level security, the unscoped query returns other companies' rows", async () => {
+    const failures = await runQueryCheck([unscopedEntry]);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/^planted:list_orders_without_org_filter: without row-level security it returns /);
+  });
+
+  it("the source scan finds no business query without org_id in src/, and does flag the planted one", () => {
+    expect(Object.keys(env.TEST_SOURCES).length).toBeGreaterThan(5);
+    expect(findUnscopedQueries(env.TEST_SOURCES)).toEqual([]);
+    expect(findUnscopedQueries({ "planted.ts": `const SQL = \`${UNSCOPED_SQL}\`;` })).toHaveLength(1);
+  });
+});
+

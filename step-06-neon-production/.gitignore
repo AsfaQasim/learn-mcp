@@ -1,0 +1,3 @@
+# The root .gitignore already ignores .env.* (so .env.neon, with the Neon
+# connection strings, never reaches git). Only the placeholder template is kept.
+!.env.neon.example

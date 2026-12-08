@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while graded.
+  "name": "learn-mcp-step-06",
+  "main": "src/index.ts",
+  // Today's date in UTC. No Node.js compatibility flag is needed: it is on by
+  // default for compatibility dates from 2026-08-04.
+  "compatibility_date": "2026-12-08",
+  "vars": {
+    // The Worker's public origin. Better Auth uses it as the OAuth issuer base,
+    // and the MCP resource (the token audience) is this URL plus /mcp.
+    // Local dev overrides it in .dev.vars (http://localhost:8787).
+    "BETTER_AUTH_URL": "https://learn-mcp-step-06.asfaqasim145.workers.dev"
+  },
+  // D1 holds auth data only: users, sessions, companies, members, OAuth clients,
+  // tokens, consents and signing keys. This step has its own database, never
+  // step 05's. The ID comes from `wrangler d1 create learn-mcp-step-06-auth`. Not a secret.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-06-auth",
+      // Local dev and tests use a local emulation and never contact Cloudflare.
+      "database_id": "e27b6974-2fcb-4795-beab-bd62a1162655",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Business data (sales) lives in Neon Postgres, reached ONLY through Hyperdrive.
+  // The Hyperdrive config (learn-mcp-step-06-db) holds the connector role's
+  // credentials (stockroom_app: no BYPASSRLS, no schema rights) for the step-06
+  // branch, with query caching OFF. The Worker holds no connection string at all.
+  // The ID is not a secret. Locally, `npm run dev` passes the step-06-dev branch's
+  // connector string in CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+  // (scripts/dev.ts), never in this file.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // learn-mcp-step-06-db: step-06 branch, database stockroom, user stockroom_app, caching off.
+      "id": "7511327e3f4f4b6aa6a1c7bfeaf17409"
+    }
+  ]
+}
