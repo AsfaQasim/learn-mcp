@@ -1,0 +1,43 @@
+{
+  "name": "learn-mcp-step-07",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Step 07: Stockroom sales MCP server, multi-tenant by design: one tenant context per request, a tenant router for shared (row-level security) and dedicated Neon databases behind Hyperdrive, per-company settings cached in KV, and company membership tools",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=.env.neon scripts/dev.ts",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "wrangler types && tsc && tsc -p test",
+    "db:migrate:local": "wrangler d1 migrations apply learn-mcp-step-07-auth --local",
+    "db:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-07-auth --remote",
+    "neon:migrate": "node --env-file=.env.neon scripts/migrate.ts",
+    "neon:connector": "node --env-file=.env.neon scripts/set-connector-password.ts",
+    "neon:provision": "node --env-file=.env.neon scripts/provision-tenant.ts",
+    "neon:seed-company": "node --env-file=.env.neon scripts/seed-company.ts",
+    "neon:anomalies": "node --env-file=.env.neon scripts/show-anomalies.ts",
+    "hyperdrive:create": "node --env-file=.env.neon scripts/hyperdrive.ts create",
+    "hyperdrive:update": "node --env-file=.env.neon scripts/hyperdrive.ts update",
+    "smoke": "node scripts/smoke-test.ts"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/core": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.35.0",
+    "better-auth": "1.7.29",
+    "better-call": "1.4.6",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.3",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}
