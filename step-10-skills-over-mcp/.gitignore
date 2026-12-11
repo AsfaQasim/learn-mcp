@@ -1,0 +1,7 @@
+# The root .gitignore already ignores .env.* (so .env.neon, with the Neon
+# connection strings, never reaches git). Only the placeholder template is kept.
+!.env.neon.example
+!.env.ai.example
+# Step 09 and 10: widget HTML and skill text built by `npm run build:widgets` and
+# `npm run build:skills` (build output, never committed).
+src/generated/

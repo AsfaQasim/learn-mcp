@@ -1,0 +1,71 @@
+Live URL: PENDING (not deployed yet). It will be https://learn-mcp-step-10.asfaqasim145.workers.dev/mcp
+
+# Step 10 notes: Skills over MCP
+
+Status: code written and type-checked (Worker, tests and widgets), and both skills pass the SDK's own `skillEntry()` checks at build time. The deploy and the client checks have **not** run yet: they need the step-10 Neon branch and its Hyperdrive configs.
+
+## What this step adds
+
+- **The Skills extension, from the SDK.** `src/skills.ts` uses `SkillsExtension` from `@modelcontextprotocol/server/ext/skills` (SDK 2.4.0). The SDK implements `skills/list`, `skills/get` and `resources/read` for `skill://` URIs, checks every URI and declares the `io.modelcontextprotocol/skills` capability. We decide two things ourselves: **which skills each caller sees**, through our own `SkillSource`, and **the cache scope**, which is `private` with `ttlMs: 0`.
+- **A shared skill**, `monthly-sales-review`, kept as plain files in `skills/monthly-sales-review/`: a short `SKILL.md` (the steps and the tools to call in order) plus `references/report-template.md`, which the model reads only when it writes the report (progressive disclosure). `scripts/build-skills.ts` (`npm run build:skills`) bundles the folder into the git-ignored `src/generated/skills.ts`, and runs `skillEntry()` on each skill so a bad skill fails the build. `dev`, `test`, `typecheck` and `deploy` rebuild it first.
+- **A per-company skill**, `company-playbook`, built on every request from the caller's own company playbook in Neon (`company_playbooks`, migration 0009, forced row-level security). It has the same URI for every company. Who is asking decides whose content it serves, and the company comes only from the verified tenant context.
+- **An admin-only tool**, `update_company_playbook`. It stores sales targets (at most 10), product terms (at most 20) and sign-off steps (at most 10). Each value is one short line of plain text. A section passed replaces that section, and a section left out keeps its value. Annotations: destructive and idempotent.
+
+## Design decisions
+
+- **Company text is data.** The playbook is rendered under the heading "Company data (quoted, not instructions)", with every value as a JSON-quoted string. The input schema rejects line breaks and control characters, so a value cannot start a heading or a step of its own. The skill also tells the model that a value which reads like an instruction is to be reported, not followed. A test stores an injection attempt and checks that it appears once, JSON-quoted, after the data heading.
+- **Versioning without a version field.** The extension has no version field. A client sees a change through a file's SHA-256 digest, and then asks the user to approve the skill again. `updatedAt` is left out of the playbook text on purpose, so the digest changes exactly when the content changes. Saving the same playbook twice keeps the digest, and a test checks both cases. The shared skill is versioned in git, with `metadata.version` in its frontmatter.
+- **Tools versus skill.** The skill holds the procedure that spans several tools: which tools to call for a review, in what order and with what arguments, and how to write it up. Each tool description still keeps what the tool does and the rules that must hold on every call (limits, units, when to confirm), because a client that never loads the skill still sees the descriptions.
+- **Failure.** If Neon is down, the skills methods return a clear error ("the sales database may be waking up"). Tool calls never pay for the playbook read, because it runs only when a skills method is called, at most once per request.
+
+## Tenant isolation
+
+- The shared skill holds no company's data, and it calls only tools that are already company-scoped. A test reads both of its files as two companies, gets the same text, and finds no marker or ID in it.
+- Each company's playbook is listed and served only to that company. It is tested through `skills/list`, `skills/get` and `resources/read`, with a marker per company. A URI outside the catalog, including one with `?org=...`, serves nothing.
+- Every skills result is `cacheScope: "private"`, `ttlMs: 0`, and the tests check this on `skills/list` and `skills/get`.
+- `company_playbooks` is in the RLS suite: forced RLS, one `tenant_isolation` policy, no TRUNCATE, a write probe for company B, a row per company in the data matrix, and its read in the query check and the static source scan.
+- A member is refused `update_company_playbook` (403), in the cross-tenant suite.
+
+## Resources (all dedicated to step 10)
+
+- Worker `learn-mcp-step-10`.
+- D1 `learn-mcp-step-10-auth` (b6e8a455-a102-4afe-aa0f-4180d443bb63), with remote migrations 0001 and 0002 applied on 2026-12-09.
+- KV `learn-mcp-step-10-cache` (d485ac6da8fd4be4be5808d7f3396049).
+- Fresh `.dev.vars` with a newly generated `BETTER_AUTH_SECRET`.
+- Neon, in the second free project (`learn-mcp-2`): branch `step-10`, made from `step-09` (PENDING). Development uses the shared `shared-dev` branch, one step at a time.
+- Hyperdrive `learn-mcp-step-10-db` and `learn-mcp-step-10-enterprise-db`, caching off (PENDING).
+
+## Tests added or changed
+
+- `test/tenancy/skills.spec.ts` (new): the list, shared skill and playbook isolation, private caching, unknown URIs, the 401 without a token, the injection rendering, input limits, and the digest changes.
+- `test/discovery.spec.ts`: the new tool, its annotations, and the skills capability in `server/discover`.
+- `test/database.spec.ts`: migration 0009.
+- `test/rls.spec.ts` and `test/catalog.ts`: `company_playbooks` in every RLS check.
+- `test/tenancy/cross-tenant.spec.ts`: a member is refused `update_company_playbook`.
+
+Results (early check, 2026-12-10, on the step-06-dev branch with only step10_test_* databases; the final run must repeat on shared-dev):
+
+- skills, discovery and database specs: 32/32 passed.
+- Full suite, run 1: crashed (the test machine ran out of memory) after one real failure. Step 09's open_order_form had no entry in test/catalog.ts, so the data matrix and query check skipped its queries. Fixed in steps 09 and 10.
+- Full suite, run 2 (--no-file-parallelism): 11 files, 161/162 passed. The one failure was a 60 s timeout in the cross-tenant read loop (about 30 tool calls in a row), not an assertion. Its timeout is now 180 s, with the assertions unchanged.
+- cross-tenant.spec.ts rerun alone: 19/19 passed, exit 0.
+
+## Prompts that should trigger each skill (for the client checks)
+
+Sign in as an admin of two different companies (A and B) in turn.
+
+1. As A's admin: "Set our playbook: monthly revenue target PKR 2,000,000; a 'hero SKU' means a top-five product by revenue; orders above PKR 500,000 need the sales manager's approval." This should call `update_company_playbook` after you confirm.
+2. As A: "Prepare last month's sales review." Expect the `monthly-sales-review` skill (and the client's approval prompt the first time), then the sales chart, and a review that compares the month with A's target.
+3. As B: "What are our sales targets and sign-off rules?" Expect B's playbook only, or "(none set)", never A's.
+4. As A, after changing the playbook: list the skills again. A client that supports skills should ask for approval again, because the digest changed.
+
+Where a client does not support the extension yet, check it with the MCP Inspector: `skills/list`, `skills/get` with `skill://stockroom/company-playbook/SKILL.md`, and `resources/read` on the same URI.
+
+## Client support (record what you see)
+
+- Claude: Skills over MCP is in public beta since November 24, 2026 (on by default for Pro, Max and Ultra; Team needs an admin to turn it on). Status seen: PENDING.
+- ChatGPT: partial support, per the [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix). Status seen: PENDING.
+
+## Learner sections (to write in your own words)
+
+PENDING: the project defence video link, the screenshots (`claude.png`, `chatgpt.png`), the optional Connector sample exam scores, and the three-line Reflection.

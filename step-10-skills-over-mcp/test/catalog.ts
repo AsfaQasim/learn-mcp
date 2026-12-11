@@ -1,0 +1,82 @@
+import type { Query } from "../src/db";
+import { COMPARISONS, compareDesigns } from "../src/compare";
+import { FIND_CUSTOMER_SQL, FIND_PRODUCTS_SQL, GROUPINGS, listOrders, NEXT_ORDER_SQL, salesSummary } from "../src/orders";
+import { answerQuestion, QUESTIONS } from "../src/questions";
+import { describeSchema } from "../src/schema-info";
+import { testVector } from "../src/embed";
+import { searchPolicies, searchProducts } from "../src/policies";
+import { SETTINGS_SELECT_SQL } from "../src/settings";
+import { orderFormOptions } from "../src/order-form";
+import { PLAYBOOK_SELECT_SQL } from "../src/playbook";
+
+/**
+ * Every query a tool can run, as one list, so the data matrix and the query check try ALL
+ * of them. A tool added later must add its queries here (test/rls.spec.ts fails a catalog
+ * that misses a registered tool).
+ */
+export interface CatalogEntry {
+  /** tool name, then which of its queries */
+  name: string;
+  tool: string;
+  run: (query: Query, orgId: string) => Promise<unknown>;
+}
+
+const noWindow = { from: null, to: null };
+
+export const CATALOG: CatalogEntry[] = [
+  { name: "describe_schema", tool: "describe_schema", run: (query) => describeSchema(query) },
+  ...QUESTIONS.map((q) => ({
+    name: `answer_business_question:${q}`,
+    tool: "answer_business_question",
+    run: (query: Query, orgId: string) => answerQuestion(query, orgId, q, { ...noWindow, limit: 25 }),
+  })),
+  ...COMPARISONS.map((c) => ({
+    name: `compare_designs:${c}`,
+    tool: "compare_designs",
+    run: (query: Query, orgId: string) => compareDesigns(query, orgId, c),
+  })),
+  {
+    name: "list_orders",
+    tool: "list_orders",
+    run: (query, orgId) => listOrders(query, orgId, { ...noWindow, customerId: null, sku: null }, { cursor: null, limit: 50 }),
+  },
+  ...GROUPINGS.map((g) => ({
+    name: `get_sales_summary:${g}`,
+    tool: "get_sales_summary",
+    run: (query: Query, orgId: string) => salesSummary(query, orgId, g, { ...noWindow, limit: 36 }),
+  })),
+  // create_order's reads (its writes are attacked separately, in the write probes).
+  { name: "create_order:customer", tool: "create_order", run: (query, orgId) => query(FIND_CUSTOMER_SQL, [orgId, 1]) },
+  {
+    name: "create_order:products",
+    tool: "create_order",
+    run: (query, orgId) => query(FIND_PRODUCTS_SQL, [orgId, ["SKU-001", "SKU-002", "SKU-003", "SKU-010", "SKU-020"]]),
+  },
+  { name: "create_order:next_number", tool: "create_order", run: (query, orgId) => query(NEXT_ORDER_SQL, [orgId]) },
+  { name: "get_company_settings", tool: "get_company_settings", run: (query, orgId) => query(SETTINGS_SELECT_SQL, [orgId]) },
+  // Its write is attacked by the write probes; its read is the same query as get_company_settings.
+  { name: "update_company_settings:read", tool: "update_company_settings", run: (query, orgId) => query(SETTINGS_SELECT_SQL, [orgId]) },
+  // Search by meaning: threshold 0, so the matrix sees every passage the query can return.
+  {
+    name: "search_sales_policy",
+    tool: "search_sales_policy",
+    run: (query, orgId) => searchPolicies(query, orgId, testVector("How much discount can a salesperson give without approval?"), 0),
+  },
+  { name: "find_products", tool: "find_products", run: (query, orgId) => searchProducts(query, orgId, testVector("tea rice cleaning soap"), 0, 10) },
+  // Step 10: not a tool but the Skills extension: the company-playbook skill reads this on skills/list, skills/get and resources/read.
+  { name: "skills:company_playbook", tool: "skills", run: (query, orgId) => query(PLAYBOOK_SELECT_SQL, [orgId]) },
+  // Step 09: the order form's pick lists (customers and products).
+  { name: "open_order_form", tool: "open_order_form", run: (query, orgId) => orderFormOptions(query, orgId) },
+  { name: "tenant_router:placement", tool: "tenant_router", run: (query, orgId) => query("SELECT tier, database_binding FROM tenants WHERE org_id = $1", [orgId]) },
+];
+
+/** Tools that read no business data from Neon, so they need no catalog entry. */
+export const TOOLS_WITHOUT_NEON = ["list_company_members", "list_my_companies", "invite_member", "remove_member"];
+
+/**
+ * Tools whose Neon statements are all writes, so they have nothing to read in the matrix's
+ * read-only transactions. add_policy_document's writes are attacked by the write probes
+ * (policy_documents and policy_passages rows for company B) in test/rls.spec.ts, and
+ * update_company_playbook's upsert by the company_playbooks write probe.
+ */
+export const WRITE_ONLY_TOOLS = ["add_policy_document", "update_company_playbook"];
