@@ -1,4 +1,4 @@
--- Step 07: row-level security on every business table (book lessons 19.8 and 19.9).
+-- Step 06: row-level security on every business table (book lessons 19.8 and 19.9).
 --
 -- Every table that holds a company's rows gets:
 --   ENABLE ROW LEVEL SECURITY  the policies apply...

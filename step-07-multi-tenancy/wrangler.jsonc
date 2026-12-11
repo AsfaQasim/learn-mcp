@@ -43,13 +43,13 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      // Placeholder until `npm run hyperdrive:create` prints the real ID.
-      "id": "00000000000000000000000000000000"
+      // learn-mcp-step-07-db (step-07 branch, database stockroom, caching off).
+      "id": "5cad421117324581911b49b0f4a8531c"
     },
     {
       "binding": "HYPERDRIVE_ENTERPRISE",
-      // Placeholder until `npm run hyperdrive:create` prints the real ID.
-      "id": "00000000000000000000000000000001"
+      // learn-mcp-step-07-enterprise-db (step-07 branch, database stockroom_enterprise, caching off).
+      "id": "d77df938711b4e1f8490153e9d05d94d"
     }
   ]
 }

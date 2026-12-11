@@ -1,4 +1,4 @@
--- Step 07: the connector role, the only role the Worker connects as (through Hyperdrive).
+-- Step 06: the connector role, the only role the Worker connects as (through Hyperdrive).
 --
 -- Two roles, two jobs:
 --   neondb_owner   owns the tables and runs these migrations. On Neon it is a member of

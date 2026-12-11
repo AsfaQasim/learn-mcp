@@ -51,4 +51,9 @@ Stockroom serves many small distributors on a shared plan and one large retailer
 
 ## Cross-tenant test results
 
-_PENDING: run `npm test` (test/tenancy/ and test/rls.spec.ts) once the Neon branches exist, and record the real counts here. NOT VERIFIED until then._
+Real Postgres on `step-07-dev`, 2026-12-10, `--no-file-parallelism` (details in [NOTES.md](NOTES.md#test-results-real-postgres-on-step-07-dev---no-file-parallelism)):
+
+- `test/tenancy/cross-tenant.spec.ts`: **14/14 passed**, for a shared-tier and a dedicated-tier company, in the full run.
+- `test/tenancy/helpers.spec.ts`: all passed in the full run.
+- `test/rls.spec.ts`: the data matrix and the three planted bugs passed in the full run (16/17). The 17th, the query check, timed out at 60 s there; with the 300 s matrix timeout it passed in the rerun. A single clean run of this file is still outstanding (the rerun lost two matrix tests to `Connection terminated unexpectedly`).
+- Live: the smoke test against production passed 41/41, including another company's customer refused like a missing one and removal or demotion taking effect on the next request.

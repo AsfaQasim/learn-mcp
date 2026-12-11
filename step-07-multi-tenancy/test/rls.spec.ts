@@ -353,7 +353,8 @@ describe("the query check catches what the matrix cannot", () => {
 
   it("every tool query filters by company on its own, without row-level security", async () => {
     expect(await runQueryCheck()).toEqual([]);
-  });
+    // One owner connection per tool query: over a minute from here to us-east-1.
+  }, MATRIX_TIMEOUT);
 
   it("PLANTED BUG 3 is caught: run without row-level security, the unscoped query returns other companies' rows", async () => {
     const failures = await runQueryCheck([unscopedEntry]);
