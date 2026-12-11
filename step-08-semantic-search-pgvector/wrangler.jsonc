@@ -1,0 +1,61 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while graded.
+  "name": "learn-mcp-step-08",
+  "main": "src/index.ts",
+  // Today's date in UTC. No Node.js compatibility flag is needed: it is on by
+  // default for compatibility dates from 2026-08-04.
+  "compatibility_date": "2026-12-08",
+  "vars": {
+    // The Worker's public origin. Better Auth uses it as the OAuth issuer base,
+    // and the MCP resource (the token audience) is this URL plus /mcp.
+    // Local dev overrides it in .dev.vars (http://localhost:8787).
+    "BETTER_AUTH_URL": "https://learn-mcp-step-08.asfaqasim145.workers.dev",
+    // real: embeddings from bge-m3 on Workers AI. test: a deterministic local embedder
+    // (tests and CI only, no network). Not a secret.
+    "EMBEDDINGS_MODE": "real"
+  },
+  // D1 holds auth data only: users, sessions, companies, members, invitations,
+  // OAuth clients, tokens and signing keys. This step's own database. Not a secret.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-08-auth",
+      "database_id": "c1aac227-221a-4703-bfe2-bd27a1085503",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Per-company settings and the tenant tier, cached under company-scoped keys
+  // (org:<orgId>:settings, org:<orgId>:tenant). Neon stays the source of truth;
+  // a stale entry lives at most a few minutes, and an update clears it at once.
+  "kv_namespaces": [
+    {
+      "binding": "TENANT_CACHE",
+      "id": "ee88e14d32b94b77948a3f50637a50f1"
+    }
+  ],
+  // Workers AI, for bge-m3 embeddings (@cf/baai/bge-m3, 1,024 dimensions). Tests never
+  // call it: they use the deterministic test embedder (vitest.config.ts).
+  "ai": { "binding": "AI" },
+  // Business data lives in Neon, reached ONLY through Hyperdrive, as the connector
+  // role (stockroom_app: no BYPASSRLS, no schema rights), with query caching OFF.
+  // The tenant router (src/tenant.ts) picks the binding per company:
+  //   HYPERDRIVE             the shared database (stockroom): most companies,
+  //                          kept apart by row-level security
+  //   HYPERDRIVE_ENTERPRISE  the dedicated database (stockroom_enterprise) of the
+  //                          enterprise-tier company, with the same migrations
+  // IDs are not secrets. Locally, scripts/dev.ts passes the dev connection strings
+  // in CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>, never in this file.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // learn-mcp-step-08-db (step-08 branch, database stockroom, caching off).
+      "id": "fc228460390b4649b7760d03f4e94455"
+    },
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE",
+      // learn-mcp-step-08-enterprise-db (step-08 branch, database stockroom_enterprise, caching off).
+      "id": "6afe730089f0465d8afac664297235c0"
+    }
+  ]
+}

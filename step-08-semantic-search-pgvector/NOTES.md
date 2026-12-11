@@ -1,0 +1,69 @@
+**Live MCP URL:** https://learn-mcp-step-08.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-08`, version `6d1ce269-8e9d-4df7-91c0-e0b720dcffc3`, deployed 2026-12-11)
+
+# Step 08 notes: search by meaning with pgvector
+
+Status: deployed and verified live on 2026-12-11 (smoke test 45/45, real bge-m3). Learner evidence below is still PENDING.
+
+## What this step adds
+
+- Migration `0008_semantic_search.sql`: the pgvector extension, `policy_documents` and `policy_passages` (company in every key, forced row-level security, TRUNCATE revoked), a description for each sample product and a `description_embedding` column, and HNSW cosine indexes.
+- Sales policies for two companies in `db/policies/`: `standard` (salesperson discount limit 10 percent) and `strict` (5 percent), with discounts, returns and credit terms as five numbered rules each.
+- Tools: `search_sales_policy` (up to three rules with document, line and similarity, or `abstained: true`), `find_products` (products by meaning) and `add_policy_document` (admins only, one transaction).
+- `src/embed.ts`: bge-m3 through the `AI` binding, which fails unless every vector has 1,024 numbers, plus a deterministic test embedder chosen by `EMBEDDINGS_MODE`.
+- `npm run embed`, `npm run eval:retrieval`, `npm run neon:explain`, and the CI workflow `.github/workflows/step-08-retrieval.yml`.
+
+## Resources (all dedicated to step 08)
+
+| Resource | Name | State |
+| --- | --- | --- |
+| Worker | learn-mcp-step-08 | deployed 2026-12-11, version `6d1ce269`, `EMBEDDINGS_MODE=real` |
+| D1 (sign-in) | learn-mcp-step-08-auth | created; remote migrations 0001 and 0002 applied 2026-12-10 |
+| KV (tenant cache) | learn-mcp-step-08-cache | created |
+| Neon production | branch `step-08` (parent `step-07`, reset from parent), databases `stockroom` and `stockroom_enterprise` | migrations 0001 to 0008 in both; connector `stockroom_app` (NOBYPASSRLS) with its own password |
+| Neon development | the shared `step-07-dev` branch (no step-08-dev, to stay within 10 branches) | tests create and drop their own `step08_test_*` databases |
+| Hyperdrive | `learn-mcp-step-08-db` (`fc228460390b4649b7760d03f4e94455`) and `learn-mcp-step-08-enterprise-db` (`6afe730089f0465d8afac664297235c0`) | connector role, query caching off |
+| Workers AI token | in git-ignored `.env.ai` | created by the learner; verified 2026-12-11 (bge-m3 returns 1,024 dimensions) |
+
+## Retrieval results
+
+| Embedder | Threshold | Found in top three | Correct abstentions | Evidence |
+| --- | --- | --- | --- | --- |
+| test (word hashing, CI) | 0.20 | 7/10 | 2/2 | `npm run eval:retrieval`, run locally on 2026-12-08 |
+| bge-m3 (real) | 0.50 | 10/10 | 2/2 | `npm run eval:retrieval -- --real --sweep`, run on 2026-12-11; recorded in `evals/baseline.json` with `--update-baseline` |
+
+The test embedder matches shared words, not meaning. Its three misses are paraphrases with no word in common with the rule ("send back a sealed carton" against "return unopened products"). That is the gap a real embeddings model should close. CI uses the test embedder only as a regression bar for the pipeline. The threshold for bge-m3 will be chosen from the `--sweep` table, and the reason recorded here.
+
+Threshold chosen for bge-m3: **0.50** (unchanged in `src/embed.ts`). The sweep found every expected rule from 0.10 to 0.60 and abstained on both off-topic questions from 0.50 to 0.80, so 0.50 to 0.60 is the safe band. The weakest correct match scored 0.621 and the highest-scoring off-topic question 0.453, so 0.50 leaves a margin on both sides. At 0.65 one rule is missed (9/10), at 0.75 all of them are.
+
+bge-m3 closes the test embedder's gap: the paraphrase "send back a sealed carton" now finds `returns:1` at 0.621.
+
+## Test results (real Postgres on the shared `step-07-dev`, `--no-file-parallelism`)
+
+| Run | Date | Result | Notes |
+| --- | --- | --- | --- |
+| Full suite, 9 files | 2026-12-11 | 145/146 passed, 33 min | 1 failure: cross-tenant "no read tool returns the other company's marked names" timed out at 60 s (about 30 tool calls in a row). Timeout raised to 180 s, as in steps 09 and 10; assertions unchanged |
+| `test/tenancy/cross-tenant.spec.ts` rerun | 2026-12-11 | 18/19 passed | the fixed test passed; 1 different test failed on `Connection terminated unexpectedly` (network), and it had passed in the full run |
+
+Every one of the 146 tests has passed on real Postgres in at least one run. **Outstanding:** one clean run of `test/tenancy/cross-tenant.spec.ts` with no network failure.
+
+## Live smoke test
+
+`node scripts/smoke-test.ts https://learn-mcp-step-08.asfaqasim145.workers.dev --seed prod --confirm-production` on 2026-12-11: **45/45 PASS**, including real bge-m3 through the Worker's AI binding: `add_policy_document` stored 2 rules, `search_sales_policy` cited `smoke-returns` line 1 for a paraphrased question, an off-topic question abstained (best similarity 0.449, below 0.50), and Bob's company never saw Alice's policy. OAuth discovery, the 15 tools, cross-company refusals and role changes on the same token all passed.
+
+The first smoke run had 4 failures, all in the search tools: the `step-08` branch had been reset from its parent a second time after migration 0008 was applied, so `policy_passages` and the `vector` extension were gone. 0008 was re-applied and the second run passed 45/45.
+
+## Index and EXPLAIN
+
+`npm run neon:explain -- prod --org <smoke-test company> --confirm-production` on 2026-12-11, with 2 passages for that company: the planner used a **Bitmap Index Scan on `policy_passages_pkey`** (`org_id = ...`), then sorted by `embedding <=> query` in memory (quicksort, 25 kB), execution 0.207 ms. It did **not** use the HNSW index, even with sequential scans discouraged: at a few passages per company, filtering by company through the primary key and sorting is cheaper. HNSW starts to pay off at tens of thousands of rows per search.
+
+## Cost estimate (to check against real sizes in Phase 3)
+
+- **Storage.** A `vector(1024)` is 4 bytes × 1,024 + 8 = about 4.1 KB per row, and the HNSW index adds roughly as much again. That makes about 10 MB per 1,000 passages, against Neon Free's 1 GB per project. Check it with `pg_total_relation_size('policy_passages')`.
+- **Workers AI.** bge-m3 costs 1,075 neurons per million input tokens ($0.012 per million on Workers Paid; Cloudflare pricing page, checked 2026-12-08). 1,000 passages of about 40 tokens each is about 40,000 tokens, or about 43 neurons. One search question is about 20 tokens. Workers Free includes 10,000 neurons a day, about 9 million tokens, so this step costs $0.
+
+## Learner sections (to write in your own words)
+
+- Done when: PENDING
+- Client testing (Claude, ChatGPT): PENDING. Screenshots `claude.png` and `chatgpt.png` must show a cited answer and an abstention.
+- Project defence video link (milestone step): PENDING
+- Reflection (three lines: what I learned, what was hard and how I got past it, what I will learn next on my own): PENDING
