@@ -1,0 +1,17 @@
+{
+  "about": "Retrieval question set for search_sales_policy. Each question is asked as a user of one company (standard or strict, the policy sets in db/policies/). expect is the document and line that must be in the top three results, or \"abstain\" when the policies do not answer it. Questions are written in a user's own words, not copied from the rules.",
+  "questions": [
+    { "company": "standard", "question": "How much discount can a salesperson give on their own without asking anyone?", "expect": { "document": "discounts", "line": 1 } },
+    { "company": "standard", "question": "A shop wants to send back a sealed carton it received ten days ago. Is that allowed?", "expect": { "document": "returns", "line": 1 } },
+    { "company": "standard", "question": "What happens if a customer still has not paid invoices from over two months ago?", "expect": { "document": "credit-terms", "line": 4 } },
+    { "company": "standard", "question": "Can I give a discount on Pink Salt?", "expect": { "document": "discounts", "line": 4 } },
+    { "company": "standard", "question": "Is there any reward for paying an invoice early?", "expect": { "document": "credit-terms", "line": 3 } },
+    { "company": "standard", "question": "What time does the warehouse open on Sundays?", "expect": "abstain" },
+    { "company": "strict", "question": "How much discount can a salesperson give on their own without asking anyone?", "expect": { "document": "discounts", "line": 1 } },
+    { "company": "strict", "question": "A shop wants to return unopened goods it got five days ago. Can it?", "expect": { "document": "returns", "line": 1 } },
+    { "company": "strict", "question": "Who has to approve a 10 percent discount?", "expect": { "document": "discounts", "line": 2 } },
+    { "company": "strict", "question": "Do we charge anything extra when an invoice is paid late?", "expect": { "document": "credit-terms", "line": 4 } },
+    { "company": "strict", "question": "Can a customer return an expired product?", "expect": { "document": "returns", "line": 3 } },
+    { "company": "strict", "question": "Which courier company do we use for shipments to Lahore?", "expect": "abstain" }
+  ]
+}
