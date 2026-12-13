@@ -1,0 +1,152 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
+import { NonRetryableError } from "cloudflare:workflows";
+import { z } from "zod";
+import type { Query } from "./db";
+import { currentRole } from "./identity";
+import { combinePages, endReport, lockReport, publish, readPage, saveContent, setProgress, type PageTotals } from "./reports";
+import { placementOf, tenantData, type TenantContext, type TenantEnv } from "./tenant";
+
+/**
+ * The generate_sales_report Workflow (step 13). One run builds one company's sales report:
+ *
+ *   read orders page 1..N  ->  compute totals  ->  save report  ->  wait for approval  ->  publish
+ *
+ * Cloudflare saves each step's result. If the Worker restarts or a step fails, the run goes
+ * on from the last saved step instead of starting again, and a failed step is retried on its
+ * own. While it waits for approval nothing runs and nothing is billed: the instance sleeps in
+ * storage until the event or the timeout wakes it.
+ *
+ * A step can run twice (it did its work, then the Worker stopped before the result was
+ * saved), so every step is safe to repeat:
+ *   read a page     only reads; pages are fixed by order ID
+ *   compute         pure arithmetic over the saved pages
+ *   save, publish   look at the report's status under a lock first, and do nothing the second time
+ *
+ * A run has no request and no signed-in user, and can outlive both by days. So it carries the
+ * tenant envelope, and each step that writes on someone's behalf re-reads that person's
+ * membership and role from D1 right before the write.
+ */
+
+const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const ReportParamsSchema = z.object({
+  tenant: z.object({ orgId: Id, userId: Id, requestId: z.string().max(100) }),
+  from: z.iso.date(),
+  to: z.iso.date(),
+});
+export type ReportParams = z.infer<typeof ReportParamsSchema>;
+
+/** The event approve_report sends. It names the approver, so publish can check them again. */
+export const APPROVAL_EVENT = "report-approval";
+export const ApprovalSchema = z.object({ approverId: Id });
+export type Approval = z.infer<typeof ApprovalSchema>;
+
+// Long enough for a weekend; after that the numbers are stale and a new report is cheap.
+export const APPROVAL_TIMEOUT = "3 days";
+
+export interface ReportEnv extends TenantEnv {
+  AUTH_DB: D1Database;
+}
+
+// A database step: five tries, about 5 s, 10 s, 20 s and 40 s apart, so a sleeping or
+// restarting Neon compute costs a pause and not the report.
+const DATABASE_STEP = { retries: { limit: 4, delay: "5 seconds", backoff: "exponential" }, timeout: "1 minute" } satisfies WorkflowStepConfig;
+
+const STARTER_REMOVED = "The person who started this report is no longer a member of the company.";
+const APPROVER_LOST = "The person who approved this report is no longer an admin of the company, so it was not published.";
+const NOT_APPROVED = "No admin approved the report within 3 days. Start a new one for current numbers.";
+const FAILED = "The report could not be finished after several tries. Start it again.";
+
+export class SalesReportWorkflow extends WorkflowEntrypoint<ReportEnv, ReportParams> {
+  override async run(event: Readonly<WorkflowEvent<ReportParams>>, step: WorkflowStep) {
+    const parsed = ReportParamsSchema.safeParse(event.payload);
+    // Only this Worker creates runs, so this is a bug, and trying again would not help.
+    if (!parsed.success) throw new NonRetryableError("invalid report parameters");
+    const { tenant, from, to } = parsed.data;
+    const { orgId, userId } = tenant;
+    const reportId = event.instanceId;
+    const log = (outcome: string) => console.log(JSON.stringify({ event: "sales_report", reportId, outcome, requestId: tenant.requestId }));
+
+    /** One transaction in the company's own database, through the step 07 tenant router. */
+    const inTenant = async <T>(operation: string, work: (query: Query) => Promise<T>): Promise<T> => {
+      const placement = await placementOf(this.env, orgId);
+      const ctx: TenantContext = { ...tenant, role: "member", tier: placement.tier };
+      return tenantData(this.env, ctx, placement).run(operation, "write", work);
+    };
+    const end = (status: "refused" | "failed", reason: string) =>
+      step.do(`record: ${status}`, DATABASE_STEP, () =>
+        inTenant("report_end", async (query) => {
+          await endReport(query, orgId, reportId, status, reason);
+          return { status, reason };
+        }),
+      );
+
+    try {
+      const pages: PageTotals[] = [];
+      let after: number | null = 0;
+      let read = 0;
+      while (after !== null) {
+        const start: number = after;
+        const page: PageTotals = await step.do(`read orders page ${pages.length + 1}`, DATABASE_STEP, () =>
+          inTenant("report_read", async (query) => {
+            const totals = await readPage(query, orgId, { from, to }, start);
+            await setProgress(query, orgId, reportId, `read orders page ${pages.length + 1}`, read + totals.orders);
+            return totals;
+          }),
+        );
+        pages.push(page);
+        read += page.orders;
+        after = page.nextAfter;
+      }
+
+      const content = await step.do("compute totals", async () => combinePages(pages));
+
+      const saved = await step.do("save report", DATABASE_STEP, async () => {
+        if ((await currentRole(this.env.AUTH_DB, orgId, userId)) === null) return { refused: STARTER_REMOVED };
+        return inTenant("report_save", async (query) => {
+          const status = await lockReport(query, tenant, reportId);
+          if (status === "running") await saveContent(query, orgId, reportId, content);
+          // Already saved by an earlier try of this step: nothing to do.
+          else if (status !== "waiting_approval") throw new NonRetryableError("the report row is missing or already ended");
+          return { refused: null };
+        });
+      });
+      if (saved.refused) {
+        log("refused");
+        return await end("refused", saved.refused);
+      }
+
+      let approval: Approval;
+      try {
+        const received = await step.waitForEvent<Approval>("wait for approval", { type: APPROVAL_EVENT, timeout: APPROVAL_TIMEOUT });
+        approval = ApprovalSchema.parse(received.payload);
+      } catch {
+        log("not_approved");
+        return await end("refused", NOT_APPROVED);
+      }
+
+      // The approval may be minutes old by the time this runs, so both people are checked now.
+      const published = await step.do("publish", DATABASE_STEP, async () => {
+        if ((await currentRole(this.env.AUTH_DB, orgId, approval.approverId)) !== "admin") return { refused: APPROVER_LOST };
+        if ((await currentRole(this.env.AUTH_DB, orgId, userId)) === null) return { refused: STARTER_REMOVED };
+        return inTenant("report_publish", async (query) => {
+          const status = await lockReport(query, tenant, reportId);
+          if (status === "waiting_approval") await publish(query, orgId, reportId, approval.approverId);
+          else if (status !== "published") throw new NonRetryableError("the report row is missing or already ended");
+          return { refused: null };
+        });
+      });
+      if (published.refused) {
+        log("refused");
+        return await end("refused", published.refused);
+      }
+      log("published");
+      return { status: "published" as const, reason: null };
+    } catch (error) {
+      // Out of retries. Tell the user through the report's row, then let the run end as
+      // "errored", so it also shows up in `cf workflows instances list`.
+      log("failed");
+      await end("failed", FAILED);
+      throw error;
+    }
+  }
+}
