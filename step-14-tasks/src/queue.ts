@@ -1,0 +1,75 @@
+import { DatabaseError } from "./db";
+import { currentRole } from "./identity";
+import { failBatch, ImportMessageSchema, refuseImport, saveBatch, type ImportMessage } from "./imports";
+import { placementOf, tenantData, type TenantContext, type TenantEnv } from "./tenant";
+
+/**
+ * The queue consumer (step 12). Cloudflare calls it in this same Worker, long after the tool
+ * call that queued the rows, with no request, no token and no signed-in user. So everything a
+ * request would have checked is checked again here, from the message's tenant envelope:
+ *
+ *   1. the message has the shape this server sends
+ *   2. the user is STILL a member of the company and STILL an admin, read from D1 right
+ *      before the write. The role they had when the import began is never trusted.
+ *   3. the import belongs to that company and that user (saveBatch, under row-level security)
+ *
+ * What is retried: anything that may pass on its own, which here means the databases (Neon
+ * waking up, a dropped connection). What is not: a bad message, a bad row or a lost right,
+ * because the same input gives the same answer every time.
+ */
+
+export const DEAD_LETTER_QUEUE = "learn-mcp-step-14-order-imports-dlq";
+
+export interface QueueEnv extends TenantEnv {
+  AUTH_DB: D1Database;
+}
+
+const REMOVED = "The person who started this import is no longer a member of the company, so the remaining rows were not imported.";
+const DEMOTED = "The person who started this import is no longer a company admin, so the remaining rows were not imported.";
+
+/**
+ * Seconds before the next try: 10, 20, then 40, enough for a sleeping Neon compute to wake.
+ * After that the message moves to the dead-letter queue, whose consumer tries once a minute.
+ */
+export const retryDelay = (attempts: number, deadLetter: boolean): number => (deadLetter ? 60 : 10 * 2 ** Math.min(attempts - 1, 3));
+
+async function processMessage(env: QueueEnv, message: ImportMessage, deadLetter: boolean) {
+  const { orgId, userId, requestId } = message.tenant;
+  const placement = await placementOf(env, orgId);
+  const role = await currentRole(env.AUTH_DB, orgId, userId);
+  const ctx: TenantContext = { orgId, userId, role: role ?? "member", tier: placement.tier, requestId };
+  const data = tenantData(env, ctx, placement);
+
+  // Out of retries: only record that these rows failed. No order is written, so no role is needed.
+  if (deadLetter) return data.run("import_dead_letter", "write", (query) => failBatch(query, message));
+
+  if (role !== "admin") {
+    await data.run("import_refuse", "write", (query) => refuseImport(query, ctx, message.importId, role === null ? REMOVED : DEMOTED));
+    return { outcome: role === null ? "refused_removed" : "refused_demoted" };
+  }
+  return data.run("import_batch", "write", (query) => saveBatch(query, message));
+}
+
+export async function handleQueue(batch: MessageBatch, env: QueueEnv): Promise<void> {
+  const deadLetter = batch.queue === DEAD_LETTER_QUEUE;
+  for (const message of batch.messages) {
+    const parsed = ImportMessageSchema.safeParse(message.body);
+    if (!parsed.success) {
+      console.error(JSON.stringify({ event: "import_message_invalid", queue: batch.queue }));
+      message.ack();
+      continue;
+    }
+    const { tenant, importId } = parsed.data;
+    const log = { event: "import_batch", orgId: tenant.orgId, requestId: tenant.requestId, importId, deadLetter, attempts: message.attempts };
+    try {
+      const result = await processMessage(env, parsed.data, deadLetter);
+      console.log(JSON.stringify({ ...log, ...result }));
+      // Each message is acknowledged on its own, so one failure never redelivers the others.
+      message.ack();
+    } catch (error) {
+      const detail = error instanceof DatabaseError ? { operation: error.operation, code: error.code } : { operation: "unexpected" };
+      console.error(JSON.stringify({ ...log, outcome: "retry", ...detail }));
+      message.retry({ delaySeconds: retryDelay(message.attempts, deadLetter) });
+    }
+  }
+}
