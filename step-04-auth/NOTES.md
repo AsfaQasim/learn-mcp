@@ -1,6 +1,6 @@
-# Step 04 notes: OAuth with Better Auth and D1, companies and roles
-
 **Live MCP URL:** https://learn-mcp-step-04.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-04`, version `34aeb2d9-422b-47b2-87bf-eee49d955ef2`, deployed 2026-12-07)
+
+# Step 04 notes: OAuth with Better Auth and D1, companies and roles
 
 **Done when:** _PENDING (learner): one sentence, in my own words._
 

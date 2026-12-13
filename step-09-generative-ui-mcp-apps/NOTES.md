@@ -52,7 +52,15 @@ The first build made three separate pages of 876 KB each, which would have added
 
 Results: full suite on `shared-dev`, 2026-12-11, `--no-file-parallelism`: **153/153 passed** in 10 files (28 min), no unhandled errors. Typecheck PASS for the Worker, the tests and the widgets.
 
+Database rebuild, 2026-12-11 (evening): the first `step-09` Neon branch was no longer there, so the server could not reach its data. The replacement `step-09` branch (made from the root, migrations 0001 to 0008) got a new connector password, and both Hyperdrive configs were pointed at it. The lost data was synthetic demo data. The smoke test below was repeated after the rebuild, and every check passed.
+
 Live smoke test (`node scripts/smoke-test.ts https://learn-mcp-step-09.asfaqasim145.workers.dev --seed prod --confirm-production`), 2026-12-11: **51/51 PASS**. It adds widget checks to Step 08's: `resources/list` has the 3 widgets as `text/html;profile=mcp-app`, each widget tool links to its `ui://` resource, and each page is self-contained (884 KB). Real bge-m3 search, OAuth discovery, cross-company refusals and role changes all passed.
+
+## Product search on the live server (2026-12-13 audit)
+
+The audit found that `npm run embed` had never been run on this step's production database. No product had an embedding, so the live `find_products` answered "nothing found" to everything, and the smoke test did not notice. It was then run for two companies, the demo company (`standard` policies) and a smoke-test company (`strict` policies): 3 documents and 25 product descriptions each. `npm run neon:seed-company` copies the product embeddings along with the demo data, so companies seeded from now on have them. To add the sample policies to your own company as well, run `npm run embed` for it.
+
+The smoke test now has a check for this. It has not been run again on this step: the code is the same as in step 08, where the check passed live.
 
 ## Prompts that should each pick a different widget (for the client checks)
 

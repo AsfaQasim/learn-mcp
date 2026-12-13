@@ -49,13 +49,11 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      // Placeholder until `npm run hyperdrive:create` prints the real ID.
-      "id": "00000000000000000000000000000000"
+      "id": "9a066c5a743f4c479b83a7c659a4f92d"
     },
     {
       "binding": "HYPERDRIVE_ENTERPRISE",
-      // Placeholder until `npm run hyperdrive:create` prints the real ID.
-      "id": "00000000000000000000000000000001"
+      "id": "86cc01ad5dad447494cec969f2a61eeb"
     }
   ]
 }

@@ -19,6 +19,7 @@
     "hyperdrive:create": "node --env-file=.env.neon scripts/hyperdrive.ts create",
     "hyperdrive:update": "node --env-file=.env.neon scripts/hyperdrive.ts update",
     "neon:explain": "node --env-file=.env.neon scripts/explain-search.ts",
+    "compare:search": "node --env-file=.env.neon --env-file=.env.ai scripts/compare-search.ts",
     "embed": "node --env-file=.env.neon --env-file-if-exists=.env.ai scripts/embed.ts",
     "eval:retrieval": "node --env-file-if-exists=.env.ai scripts/eval-retrieval.ts",
     "smoke": "node scripts/smoke-test.ts"

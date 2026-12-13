@@ -1,6 +1,6 @@
-# Step 05 notes: Relational databases and normal forms with Neon
-
 **Live MCP URL:** https://learn-mcp-step-05.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-05`, version `ec86b113-88c8-4313-b880-45a32d384336`, deployed 2026-12-08)
+
+# Step 05 notes: Relational databases and normal forms with Neon
 
 **Done when:** _PENDING (learner): one sentence, in my own words._
 

@@ -1,6 +1,6 @@
-# Step 06 notes: Production data access with Hyperdrive, row-level security and transactions
-
 **Live MCP URL:** https://learn-mcp-step-06.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-06`, version `d8add352-08f9-439e-b1a4-e147c3f89d2c`, deployed 2026-12-08)
+
+# Step 06 notes: Production data access with Hyperdrive, row-level security and transactions
 
 **Done when:** _PENDING (learner): one sentence, in my own words._
 

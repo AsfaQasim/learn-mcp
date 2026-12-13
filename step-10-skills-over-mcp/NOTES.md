@@ -1,8 +1,8 @@
-Live URL: PENDING (not deployed yet). It will be https://learn-mcp-step-10.asfaqasim145.workers.dev/mcp
+**Live MCP URL:** https://learn-mcp-step-10.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-10`, version `1bdcf051-4674-4fd2-b75f-62e81e0a4360`, deployed 2026-12-11)
 
 # Step 10 notes: Skills over MCP
 
-Status: code written and type-checked (Worker, tests and widgets), and both skills pass the SDK's own `skillEntry()` checks at build time. The deploy and the client checks have **not** run yet: they need the step-10 Neon branch and its Hyperdrive configs.
+Status: deployed, and the live smoke test passes 55/55. The checks in Claude and ChatGPT have **not** been done yet.
 
 ## What this step adds
 
@@ -32,8 +32,8 @@ Status: code written and type-checked (Worker, tests and widgets), and both skil
 - D1 `learn-mcp-step-10-auth` (b6e8a455-a102-4afe-aa0f-4180d443bb63), with remote migrations 0001 and 0002 applied on 2026-12-09.
 - KV `learn-mcp-step-10-cache` (d485ac6da8fd4be4be5808d7f3396049).
 - Fresh `.dev.vars` with a newly generated `BETTER_AUTH_SECRET`.
-- Neon, in the second free project (`learn-mcp-2`): branch `step-10`, made from `step-09` (PENDING). Development uses the shared `shared-dev` branch, one step at a time.
-- Hyperdrive `learn-mcp-step-10-db` and `learn-mcp-step-10-enterprise-db`, caching off (PENDING).
+- Neon, in the second free project (`learn-mcp-2`): branch `step-10`, made from `step-09`, with migrations 0001 to 0009 in `stockroom` and `stockroom_enterprise`. Development uses the shared `shared-dev` branch, one step at a time.
+- Hyperdrive `learn-mcp-step-10-db` (`9a066c5a743f4c479b83a7c659a4f92d`) and `learn-mcp-step-10-enterprise-db` (`86cc01ad5dad447494cec969f2a61eeb`), caching off.
 
 ## Tests added or changed
 
@@ -49,6 +49,23 @@ Results (early check, 2026-12-10, on the step-06-dev branch with only step10_tes
 - Full suite, run 1: crashed (the test machine ran out of memory) after one real failure. Step 09's open_order_form had no entry in test/catalog.ts, so the data matrix and query check skipped its queries. Fixed in steps 09 and 10.
 - Full suite, run 2 (--no-file-parallelism): 11 files, 161/162 passed. The one failure was a 60 s timeout in the cross-tenant read loop (about 30 tool calls in a row), not an assertion. Its timeout is now 180 s, with the assertions unchanged.
 - cross-tenant.spec.ts rerun alone: 19/19 passed, exit 0.
+
+Final run (2026-12-11, on `shared-dev` in learn-mcp-2, `--no-file-parallelism`, the recovered code):
+
+- Full suite, 11 files: 156/162 passed. The 6 failures were not assertions about the code: one `Connection terminated unexpectedly` from Neon in `orders.spec.ts`, then one `skills.spec.ts` test stalled for about 2.5 hours, so its sign-in token expired and the next four tests got `401 token expired`.
+- Rerun of the two failed files (`skills.spec.ts`, `orders.spec.ts`): 21/21 passed, exit 0.
+
+So every one of the 162 tests has passed on `shared-dev` with the code being deployed. Afterwards only the test clean-up (`test/global-setup.ts`) and the smoke script changed. The clean-up now holds a Postgres advisory lock for each run, because two runs at the same time had dropped each other's databases. With it, a rerun of discovery, auth, orders, search, widgets and rls passed 79/79.
+
+Live smoke test (`node scripts/smoke-test.ts https://learn-mcp-step-10.asfaqasim145.workers.dev --seed prod --confirm-production`), finished 2026-12-12: **55/55 PASS**. It covers OAuth discovery and sign-in, the 17 registered tools in `tools/list`, the 3 widgets, real bge-m3 search, cross-company refusals and role changes. New for this step: `skills/list` returns the shared skill and the company playbook as `private`, and Bob's playbook never shows Alice's text.
+
+What went wrong on the first live run: it started before the `BETTER_AUTH_SECRET` change had reached the Worker. Better Auth made its signing key under the earlier fallback secret, could not decrypt it under the real one, and the token endpoint returned 500. I deleted that one unusable row from the `jwks` table, and Better Auth made a new key. Lesson: set the secret, confirm its deployment is live, and only then send the first request.
+
+## Product search on the live server (2026-12-13 audit)
+
+The audit found that `npm run embed` had never been run on this step's production database. No product had an embedding, so the live `find_products` answered "nothing found" to everything, and the smoke test did not notice. It was then run for two companies, the demo company (`standard` policies) and a smoke-test company (`strict` policies): 3 documents and 25 product descriptions each. `npm run neon:seed-company` copies the product embeddings along with the demo data, so companies seeded from now on have them. To add the sample policies to your own company as well, run `npm run embed` for it.
+
+The smoke test now has a check for this. It has not been run again on this step: the code is the same as in step 08, where the check passed live.
 
 ## Prompts that should trigger each skill (for the client checks)
 

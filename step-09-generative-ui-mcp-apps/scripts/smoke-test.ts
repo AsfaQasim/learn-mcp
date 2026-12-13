@@ -233,6 +233,13 @@ async function main() {
   if (seedTarget) {
     const copied = await seed(seedTarget, String(ac.org_id));
     check("seeded Alice's company with the demo data", copied > 1000, `${copied} rows`);
+
+    // Search by meaning over the catalog. The demo company's descriptions are embedded by
+    // `npm run embed`, and seeding copies the vectors with the products. Without that run this
+    // tool answers "nothing found" for everything, so it is checked against a live answer.
+    const meant = await tool(alice.accessToken, "find_products", { description: "something to clean greasy pans" });
+    const mr = meant.reply?.result?.structuredContent as { abstained?: boolean; products?: { name: string }[] } | undefined;
+    check("find_products finds the dishwashing liquid from a need in other words", mr?.abstained === false && mr.products?.some((p) => /dishwash/i.test(p.name)) === true, text(meant).split("\n").slice(0, 2).join(" | "));
     const best = await tool(alice.accessToken, "answer_business_question", { question: "best_customers", limit: 3 });
     check("Alice best_customers returns 3 rows", rowsOf(best).length === 3, rowsOf(best).map((r) => r.customer).join(", "));
     let allTen = true;

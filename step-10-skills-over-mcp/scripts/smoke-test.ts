@@ -161,9 +161,9 @@ async function main() {
   const tools = await rpc(alice.accessToken, "tools/list");
   const listed7 = tools.reply?.result?.tools ?? [];
   check(
-    "tools/list has the 16 tools",
+    "tools/list has the 17 tools",
     listed7.map((t) => t.name).sort().join(",") ===
-      "add_policy_document,answer_business_question,compare_designs,create_order,describe_schema,find_products,get_company_settings,get_sales_summary,invite_member,list_company_members,list_my_companies,list_orders,open_order_form,remove_member,search_sales_policy,update_company_settings",
+      "add_policy_document,answer_business_question,compare_designs,create_order,describe_schema,find_products,get_company_settings,get_sales_summary,invite_member,list_company_members,list_my_companies,list_orders,open_order_form,remove_member,search_sales_policy,update_company_playbook,update_company_settings",
   );
   const schema = await tool(alice.accessToken, "describe_schema");
   const tables = ((schema.reply?.result?.structuredContent as { tables?: { table: string; primaryKey: string[] }[] } | undefined)?.tables ?? []);
@@ -229,10 +229,35 @@ async function main() {
   const bf = bobForm.reply?.result?.structuredContent as { customers?: unknown[]; products?: unknown[] } | undefined;
   check("Bob's empty company gets an empty order form (no other company's customers)", bf?.customers?.length === 0 && bf?.products?.length === 0, text(bobForm).slice(0, 80));
 
+  // Step 10: Skills over MCP. Everyone gets the shared skill plus ONE playbook skill built
+  // from their own company's playbook; results depend on the caller, so they are private.
+  const PLAYBOOK_URI = "skill://stockroom/company-playbook/SKILL.md";
+  type SkillList = { skills?: { uri: string; frontmatter?: { name?: string } }[]; cacheScope?: string };
+  const aliceSkills = (await rpc(alice.accessToken, "skills/list")).reply?.result as unknown as SkillList | undefined;
+  check(
+    "skills/list: the shared skill and the company playbook, private",
+    (aliceSkills?.skills ?? []).map((k) => k.frontmatter?.name).sort().join(",") === "company-playbook,monthly-sales-review" && aliceSkills?.cacheScope === "private",
+    (aliceSkills?.skills ?? []).map((k) => k.uri).join(", "),
+  );
+  const mark = `SMOKE-${crypto.randomUUID().slice(0, 6)}`;
+  const setPlaybook = await tool(alice.accessToken, "update_company_playbook", { signoff_steps: [`${mark}: orders above PKR 500,000 need the sales manager's approval.`] });
+  check("admin Alice updates her company playbook", !setPlaybook.reply?.result?.isError, text(setPlaybook).split("\n")[0]);
+  const readPlaybook = async (token: string) => (await rpc(token, "resources/read", { uri: PLAYBOOK_URI })).reply?.result?.contents?.[0]?.text ?? "";
+  check("Alice's playbook skill carries her sign-off step", (await readPlaybook(alice.accessToken)).includes(mark));
+  const bobPlaybook = await readPlaybook(bob.accessToken);
+  check("Bob's playbook skill never shows Alice's playbook", bobPlaybook.length > 0 && !bobPlaybook.includes(mark));
+
   // 4. With --seed: Alice's company gets the demo data; Bob's does not.
   if (seedTarget) {
     const copied = await seed(seedTarget, String(ac.org_id));
     check("seeded Alice's company with the demo data", copied > 1000, `${copied} rows`);
+
+    // Search by meaning over the catalog. The demo company's descriptions are embedded by
+    // `npm run embed`, and seeding copies the vectors with the products. Without that run this
+    // tool answers "nothing found" for everything, so it is checked against a live answer.
+    const meant = await tool(alice.accessToken, "find_products", { description: "something to clean greasy pans" });
+    const mr = meant.reply?.result?.structuredContent as { abstained?: boolean; products?: { name: string }[] } | undefined;
+    check("find_products finds the dishwashing liquid from a need in other words", mr?.abstained === false && mr.products?.some((p) => /dishwash/i.test(p.name)) === true, text(meant).split("\n").slice(0, 2).join(" | "));
     const best = await tool(alice.accessToken, "answer_business_question", { question: "best_customers", limit: 3 });
     check("Alice best_customers returns 3 rows", rowsOf(best).length === 3, rowsOf(best).map((r) => r.customer).join(", "));
     let allTen = true;

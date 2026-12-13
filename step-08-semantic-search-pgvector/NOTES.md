@@ -37,6 +37,34 @@ Threshold chosen for bge-m3: **0.50** (unchanged in `src/embed.ts`). The sweep f
 
 bge-m3 closes the test embedder's gap: the paraphrase "send back a sealed carton" now finds `returns:1` at 0.621.
 
+## CI
+
+The first run of the workflow on GitHub (2026-12-11) failed at `npm ci`, before the question set ran. `package-lock.json` had been written on Windows without the packages that other systems need (esbuild for Linux and others), so the install worked here and not there. The lock file was completed on 2026-12-13, with no change to any version. An install as Linux sees it, and `npm run eval:retrieval`, both pass locally (7/10 found, 2/2 abstentions, the recorded bar). The next push shows whether it passes on GitHub.
+
+## Product search on the live server (2026-12-13 audit)
+
+The audit found that `npm run embed` had never been run on this step's production database. No product had an embedding, so the live `find_products` answered "nothing found" to everything, and the smoke test did not notice. It was then run for two companies, the demo company (`standard` policies) and a smoke-test company (`strict` policies): 3 documents and 25 product descriptions each. `npm run neon:seed-company` copies the product embeddings along with the demo data, so companies seeded from now on have them. To add the sample policies to your own company as well, run `npm run embed` for it.
+
+The live smoke test now checks this, and passed 46/46 on 2026-12-13.
+
+## Search by words beside search by meaning
+
+`npm run compare:search -- prod --org demo-stockroom --confirm-production` on 2026-12-13, with real bge-m3 and Postgres full-text search:
+
+| Question | By words, first hit | By meaning, first hit |
+| --- | --- | --- |
+| What is SKU-007? | SKU-007, right | Shampoo at 0.276, below the threshold: abstains |
+| How much does SKU-012 cost? | SKU-012, right | Shampoo at 0.330: abstains |
+| Do we still sell SKU-020? | SKU-020, right | Shampoo at 0.316: abstains |
+| something to clean greasy pans | Dish Soap Bar; misses the dishwashing liquid | Dish Soap Bar 0.651, then Dishwashing Liquid 0.596 |
+| a drink for after meals | Green Tea | Green Tea 0.612 |
+
+What it shows:
+
+- **A code has no meaning to embed.** Search by words found all three codes, and search by meaning found none. The threshold kept it from suggesting a wrong product.
+- **The policy question set gains nothing from words.** It has no code in it, and search by meaning already finds 10 of 10. So there is no hybrid search for policies.
+- **Open: looking up a product by its code.** No tool does this today: `find_products` abstains, and its description tells the model to use it for needs, not codes. Matching an exact SKU would be enough, without full hybrid search. It is not built.
+
 ## Test results (real Postgres on the shared `step-07-dev`, `--no-file-parallelism`)
 
 | Run | Date | Result | Notes |

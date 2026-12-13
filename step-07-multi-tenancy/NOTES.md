@@ -1,6 +1,6 @@
-# Step 07 notes: Multi-tenant architecture
-
 **Live MCP URL:** https://learn-mcp-step-07.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-07`, version `f6ad86f2-052a-493c-b6cc-612947840a2d`, deployed 2026-12-10)
+
+# Step 07 notes: Multi-tenant architecture
 
 **Done when:** _PENDING (learner): one sentence, in my own words._
 
