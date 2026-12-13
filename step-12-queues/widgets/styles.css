@@ -1,0 +1,78 @@
+/* Shared by every widget. The host's own variables (set by useHostStyles) win; the
+   fallbacks below keep the widget readable in a host that sends none. The theme comes
+   from the host too: ext-apps sets data-theme="light" or "dark" on <html>. */
+:root {
+  --fb-bg: #ffffff;
+  --fb-bg-2: #f5f6f8;
+  --fb-text: #1d2129;
+  --fb-text-2: #5b6270;
+  --fb-border: #dfe2e7;
+  --fb-accent: #2f6fde;
+  --fb-danger: #c62828;
+  --fb-success: #2e7d32;
+  color-scheme: light dark;
+}
+:root[data-theme="dark"] {
+  --fb-bg: #1f2125;
+  --fb-bg-2: #2a2d33;
+  --fb-text: #e9eaec;
+  --fb-text-2: #a8adb7;
+  --fb-border: #3a3e46;
+  --fb-accent: #7aa7ff;
+  --fb-danger: #ff8a80;
+  --fb-success: #81c784;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; }
+body {
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-size: var(--font-text-sm-size, 14px);
+  line-height: var(--font-text-sm-line-height, 1.45);
+  color: var(--color-text-primary, var(--fb-text));
+}
+
+.card {
+  background: var(--color-background-primary, var(--fb-bg));
+  border-radius: var(--border-radius-lg, 10px);
+  padding: 12px 14px;
+}
+.header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+h1 { font-size: var(--font-heading-sm-size, 16px); font-weight: var(--font-weight-semibold, 600); margin: 0; }
+.muted { color: var(--color-text-secondary, var(--fb-text-2)); font-size: var(--font-text-xs-size, 12px); }
+.error { color: var(--color-text-danger, var(--fb-danger)); }
+.success { color: var(--color-text-success, var(--fb-success)); }
+.notice { padding: 8px 10px; border-radius: var(--border-radius-md, 8px); background: var(--color-background-secondary, var(--fb-bg-2)); margin: 8px 0; }
+
+.scroll { max-height: 360px; overflow: auto; border: 1px solid var(--color-border-secondary, var(--fb-border)); border-radius: var(--border-radius-md, 8px); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--color-border-tertiary, var(--fb-border)); white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--color-background-secondary, var(--fb-bg-2)); font-weight: var(--font-weight-medium, 500); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr:last-child td { border-bottom: none; }
+
+button, select, input {
+  font: inherit;
+  color: inherit;
+  background: var(--color-background-primary, var(--fb-bg));
+  border: 1px solid var(--color-border-primary, var(--fb-border));
+  border-radius: var(--border-radius-sm, 6px);
+  padding: 5px 9px;
+}
+button { cursor: pointer; }
+button.primary { background: var(--fb-accent); border-color: var(--fb-accent); color: #fff; }
+:root[data-theme="dark"] button.primary { color: #10131a; }
+button[aria-pressed="true"] { border-color: var(--fb-accent); color: var(--fb-accent); font-weight: var(--font-weight-medium, 500); }
+button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-allowed; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--color-ring-primary, var(--fb-accent)); outline-offset: 1px; }
+
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.grow { flex: 1 1 180px; min-width: 0; }
+label { display: block; font-size: var(--font-text-xs-size, 12px); color: var(--color-text-secondary, var(--fb-text-2)); margin-bottom: 2px; }
+input[type="number"] { width: 90px; }
+
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .bar { fill: var(--fb-accent); }
+.chart .axis { stroke: var(--color-border-secondary, var(--fb-border)); }
+.chart text { fill: var(--color-text-secondary, var(--fb-text-2)); font-size: 11px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
