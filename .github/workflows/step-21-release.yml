@@ -1,0 +1,172 @@
+# Step 21: from a push to production.
+#
+#   every push and pull request   architecture check, typecheck, the whole test suite
+#   push to main, tests passed    build both environments once, deploy staging
+#   staging deployed              live isolation check and evals against staging
+#   YOU approve                   the production build from the same run goes live
+#
+# The approval is the `production` environment (Settings, Environments, Required reviewers).
+# The deploy jobs need the repository variable STEP_21_DEPLOY = "on", so a fork that has no
+# Cloudflare resources for this step yet still gets its tests, and no failed deploys.
+# Secrets live in GitHub only, and only the step that needs one receives it.
+name: step-21 release
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, and a newer push never cancels a deploy half way.
+concurrency:
+  group: step-21-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CF_SEND_TELEMETRY: "false"
+
+defaults:
+  run:
+    working-directory: step-21-capstone-mcp-app
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # A password for a database that lives as long as this job and that only it can reach.
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+      - run: bash scripts/check-architecture.sh
+      - run: npm ci
+      # The same owner as on Neon: it may create databases and roles, and is not a superuser.
+      - name: Prepare Postgres
+        env:
+          PGPASSWORD: ci-only
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE neondb_owner LOGIN PASSWORD 'ci-only' CREATEDB CREATEROLE REPLICATION BYPASSRLS" \
+            -c "CREATE DATABASE neondb OWNER neondb_owner" \
+            -c "CREATE DATABASE stockroom OWNER neondb_owner"
+          psql -h localhost -U postgres -d template1 -v ON_ERROR_STOP=1 -c "ALTER SCHEMA public OWNER TO pg_database_owner"
+          echo "NEON_DEV_POOLED_URL=postgresql://neondb_owner:ci-only@localhost:5432/stockroom" > .env.neon
+      - run: npm run neon:migrate -- dev
+      - run: npm run neon:connector -- dev
+      - run: npm run typecheck
+      - run: npm test -- --no-file-parallelism
+
+  # Both environments are built here, once, from the tested commit. Their IDs differ, so each has
+  # its own build; the deploy jobs upload these exact files and never build again.
+  build:
+    needs: tests
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.STEP_21_DEPLOY == 'on'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [staging, production]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: step-21-capstone-mcp-app/package-lock.json }
+      - run: npm ci
+      - run: npm run build:${{ matrix.environment }}
+      - run: npx cf deploy --prebuilt --dry-run --mode ${{ matrix.environment }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.environment }}
+          path: step-21-capstone-mcp-app/.cloudflare/output
+          include-hidden-files: true
+          if-no-files-found: error
+
+  staging:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: step-21-capstone-mcp-app/package-lock.json }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: build-staging, path: step-21-capstone-mcp-app/.cloudflare/output }
+      - name: Migrate the staging databases
+        env:
+          NEON_STAGING_POOLED_URL: ${{ secrets.STEP_21_NEON_STAGING_URL }}
+        run: node scripts/migrate.ts staging
+      - name: Deploy the staging build
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx cf deploy --prebuilt --mode staging --tag "${GITHUB_SHA::12}"
+
+  verify-staging:
+    needs: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: step-21-capstone-mcp-app/package-lock.json }
+      - run: npm ci
+      # Two new companies on the live staging server, one of them with data: every check named
+      # "tenant isolation" or "another company" must hold before anybody can approve production.
+      - name: Cross-tenant checks against staging
+        env:
+          NEON_STAGING_POOLED_URL: ${{ secrets.STEP_21_NEON_STAGING_URL }}
+        run: node scripts/smoke-test.ts "$(node scripts/origin.ts staging)" --seed staging
+      # Blocks the release when fewer prompts pass than evals/pass-rate.json asks for.
+      - name: Evals against staging
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning title=Evals did not run::No ANTHROPIC_API_KEY secret. The approver must check that the manual 25-prompt pass in evals/RESULTS.md covers this release."
+            echo "### Evals did NOT run (no API key). Check evals/RESULTS.md before you approve." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          npm run evals -- "$(node scripts/origin.ts staging)" --gate
+
+  production:
+    needs: verify-staging
+    runs-on: ubuntu-latest
+    # The manual approval: this job waits until a required reviewer of `production` says yes.
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: step-21-capstone-mcp-app/package-lock.json }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: build-production, path: step-21-capstone-mcp-app/.cloudflare/output }
+      # Database first: the new code may need the new table, and the old code ignores it.
+      - name: Migrate the production databases
+        env:
+          NEON_PROD_POOLED_URL: ${{ secrets.STEP_21_NEON_PROD_URL }}
+        run: node scripts/migrate.ts prod --confirm-production
+      - name: Deploy the production build
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx cf deploy --prebuilt --mode production --tag "${GITHUB_SHA::12}"
+      - name: Production answers
+        run: |
+          origin="$(node scripts/origin.ts production)"
+          curl -fsS "$origin/.well-known/oauth-protected-resource/mcp"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$origin/mcp")" = 401

@@ -1,0 +1,66 @@
+# Step 17: the whole test suite, the architecture check and the retrieval question set, on every
+# push. It needs no secret and no account: Postgres (with pgvector) runs
+# beside the tests, and embeddings come from the deterministic test embedder.
+name: step-17 tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: step-17-testing-and-observability
+
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check-architecture.sh
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          # A password for a database that lives as long as this job and that only it can reach.
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      # The same owner as on Neon: it may create databases and roles, and is not a superuser, so
+      # the tests about rights mean the same here. Only a superuser may add an extension, so
+      # pgvector goes into the template that every new database is copied from.
+      - name: Prepare Postgres
+        env:
+          PGPASSWORD: ci-only
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE neondb_owner LOGIN PASSWORD 'ci-only' CREATEDB CREATEROLE REPLICATION BYPASSRLS" \
+            -c "CREATE DATABASE neondb OWNER neondb_owner" \
+            -c "CREATE DATABASE stockroom OWNER neondb_owner"
+          psql -h localhost -U postgres -d template1 -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector" -c "ALTER SCHEMA public OWNER TO pg_database_owner"
+          psql -h localhost -U postgres -d stockroom -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector"
+          echo "NEON_DEV_POOLED_URL=postgresql://neondb_owner:ci-only@localhost:5432/stockroom" > .env.neon
+      - run: npm run neon:migrate -- dev
+      - run: npm run neon:connector -- dev
+      - run: npm run typecheck
+      # One file at a time: the tests share one small machine.
+      - run: npm test -- --no-file-parallelism
+      - run: npm run eval:retrieval
