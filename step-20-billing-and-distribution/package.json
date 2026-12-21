@@ -11,7 +11,7 @@
     "deploy:production": "npm run build:widgets && npm run build:skills && cf deploy --mode production",
     "test": "npm run build:widgets && npm run build:skills && vitest run",
     "typecheck": "npm run build:widgets && npm run build:skills && cf workers types && tsc && tsc -p test && tsc -p widgets && cd receiver && cf workers types && tsc",
-    "db:migrate:local": "cf d1 migrations apply 00000000-0000-0000-0000-000000000020 --dir migrations --local",
+    "db:migrate:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000020 --dir migrations --local",
     "db:migrate:staging": "cf d1 migrations apply REPLACE_WITH_STEP_20_STAGING_D1_ID --dir migrations",
     "db:migrate:production": "cf d1 migrations apply REPLACE_WITH_STEP_20_D1_ID --dir migrations",
     "neon:migrate": "node --env-file=.env.neon scripts/migrate.ts",
