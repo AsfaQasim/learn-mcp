@@ -1,0 +1,12 @@
+{
+  "name": "learn-mcp-step-18-receiver",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Test receiver for step 15's signed webhooks. Run npm install here before npm run receiver:deploy.",
+  "type": "module",
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
+    "cf": "1.1.0",
+    "vite": "8.4.2"
+  }
+}
