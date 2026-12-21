@@ -13,6 +13,23 @@ Status: deployed 2026-12-13, version `bb92409f-ca21-4b1b-92b5-67ffaff5de0a`, liv
 
 CSV format: `order_date,customer_id,sku,quantity,unit_price`. One row is one order with one product. Limits: 500 rows and 40,000 characters, because the text travels through the model's context. `samples/orders-with-errors.csv` has 24 rows, 4 of them bad on purpose. Larger files need another way in (see the next section).
 
+## How to run it
+
+```bash
+cd step-12-queues
+npm install
+# .dev.vars (from .dev.vars.example) and .env.neon (from .env.neon.example), both git-ignored
+npm run neon:migrate -- dev        # migrations on the development branch
+npm run neon:connector -- dev      # a password for the role the Worker uses
+npm run typecheck
+npm test                           # makes its own database on the development branch and drops it
+npm run eval:retrieval             # the retrieval question set with the test embedder
+npm run db:migrate:local           # the local sign-in database
+npm run dev                        # the Worker on this computer, at /mcp
+```
+
+Production, only with approval: `npm run neon:migrate -- prod --confirm-production` first, then `npm run deploy`, then `npm run smoke -- <url>`.
+
 ## How `bulk_import_orders` would change with file uploads
 
 MCP's [File Uploads extension](https://github.com/modelcontextprotocol/experimental-ext-file-uploads) is an experimental draft (November 2026) and is not used here. Once clients support it:
@@ -51,6 +68,19 @@ Every place is listed in `TENANCY.md`.
 - Worker `learn-mcp-step-12`, D1 `learn-mcp-step-12-auth`, KV `learn-mcp-step-12-cache`.
 - Queues `learn-mcp-step-12-order-imports` and `learn-mcp-step-12-order-imports-dlq`.
 - Neon branch `step-12` (from `step-11`) and two Hyperdrive configs, caching off: `learn-mcp-step-12-db` and `learn-mcp-step-12-enterprise-db`.
+
+## Fixed after the first deploy (2026-12-15)
+
+A later review found a bug.
+
+**One draft, one order.** Two `submit_draft` calls at the same moment, or a retry after the database saved the order but its answer was lost, could record the same draft as two orders.
+
+- Each draft now has an ID made by the server. The order and a receipt (`draft_submissions`, migration 0015) are saved in one transaction, under the company's order lock. A repeated submit finds the receipt, names the order that already exists and saves nothing.
+- The user's Durable Object lets one call at a time submit a draft, and blocks edits meanwhile. If that call never finishes, a retry can take over after 30 seconds. An older call that wakes up later finds that it lost its turn, and stops.
+- When nobody can know whether an order was saved, the tool says so. It never says "nothing was saved" unless the database showed that.
+- The migration number skips ahead because steps 12 to 16 already use the numbers in between.
+
+Tests: TESTS_LINE
 
 ## Tests added or changed
 

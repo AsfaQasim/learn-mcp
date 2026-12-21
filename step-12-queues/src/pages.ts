@@ -45,7 +45,8 @@ const BODIES: Record<PageName, string> = {
     <p class="muted">Requested access: <span id="scopes"></span></p>
     <div class="row"><button id="allow">Allow</button><button id="deny" class="secondary">Deny</button></div>`,
   "accept-invitation": `
-    <p class="muted">An admin invited you to their company. Sign in, or create an account, with the exact email address the invitation was sent to, then accept.</p>
+    <p class="muted">An admin invited you to their company. Sign in, or create an account, with the exact email address the invitation was sent to, then accept. The first time, we email you a link to verify that address.</p>
+    <div class="row" id="signed-in-row" hidden><button id="accept-now" type="button">Accept the invitation</button></div>
     <form id="form">
       <label id="name-row" hidden>Name <input id="name" name="name" autocomplete="name" maxlength="100"></label>
       <label>Email <input id="email" name="email" type="email" autocomplete="username" required maxlength="254"></label>
@@ -79,7 +80,11 @@ async function api(path, body) {
     body: body === undefined ? undefined : JSON.stringify({ ...body, oauth_query: oauthQuery() }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || data.error_description || data.error || ("Request failed (" + res.status + ")"));
+  if (!res.ok) {
+    const err = new Error(data.message || data.error_description || data.error || ("Request failed (" + res.status + ")"));
+    err.code = data.code;
+    throw err;
+  }
   return data;
 }
 
@@ -144,12 +149,32 @@ if (page === "select-company") {
 if (page === "accept-invitation") {
   const invitationId = new URLSearchParams(location.search).get("id") || "";
   let creating = false;
-  const accept = async () => {
-    // Better Auth checks that the signed-in user's email is the invited one, and that the
-    // invitation is pending and not expired; anyone else is refused.
-    await api("/organization/accept-invitation", { invitationId });
+  const accept = async (email) => {
+    // Better Auth checks that the signed-in user's VERIFIED email is the invited one, and that
+    // the invitation is pending and not expired; anyone else is refused.
+    try {
+      await api("/organization/accept-invitation", { invitationId });
+    } catch (err) {
+      if (err.code !== "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION") throw err;
+      // Not verified yet: email the owner of this address a link back to this page.
+      await api("/send-verification-email", { email, callbackURL: "/accept-invitation?id=" + encodeURIComponent(invitationId) });
+      show("We emailed a verification link to " + email + ". Open it (it expires in one hour): you come back here signed in, then press Accept the invitation.");
+      return;
+    }
     show("You joined the company. Reconnect Stockroom in your AI app and choose it.");
   };
+  // Back from the verification link (or already signed in): offer to accept as that user.
+  api("/get-session").then((data) => {
+    if (!data || !data.user) return;
+    const button = document.getElementById("accept-now");
+    button.textContent = "Accept the invitation as " + data.user.email;
+    document.getElementById("signed-in-row").hidden = false;
+    button.onclick = async () => {
+      if (!invitationId) return show("This link has no invitation in it. Ask the admin for the link again.");
+      show("Working...");
+      try { await accept(data.user.email); } catch (err) { show(err.message); }
+    };
+  }).catch(() => {});
   document.getElementById("create").onclick = () => {
     if (!creating) { creating = true; document.getElementById("name-row").hidden = false; show("Enter your name, then press Create account and accept again."); return; }
     document.getElementById("form").requestSubmit();
@@ -163,7 +188,7 @@ if (page === "accept-invitation") {
     try {
       if (creating) await api("/sign-up/email", { email, password, name: document.getElementById("name").value.trim() || email.split("@")[0] });
       else await api("/sign-in/email", { email, password });
-      await accept();
+      await accept(email);
     } catch (err) { show(err.message); }
   };
 }

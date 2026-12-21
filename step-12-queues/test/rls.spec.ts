@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { copyDemoData, DEMO_ORG } from "../scripts/lib/seed";
 import { forTenant, type Query } from "../src/db";
-import { CATALOG, MATRIX_USER, TOOLS_WITHOUT_NEON, WRITE_ONLY_TOOLS, type CatalogEntry } from "./catalog";
+import { CATALOG, MATRIX_DRAFT, MATRIX_USER, TOOLS_WITHOUT_NEON, WRITE_ONLY_TOOLS, type CatalogEntry } from "./catalog";
 import { rpc } from "./mcp";
 import { asConnector, loadTinyCompany, sqlState, withAppClient, withTestDb } from "./pg";
 import { loadPolicies } from "./policy-fixture";
@@ -41,6 +41,7 @@ const BUSINESS_TABLES = [
   "public.policy_passages",
   // Step 10: each company's playbook (db/migrations/0009), the data behind its company-playbook skill.
   "public.company_playbooks",
+  "public.draft_submissions",
   // Step 12: background imports and the outcome of each row (db/migrations/0010).
   "public.order_imports",
   "public.order_import_rows",
@@ -109,6 +110,7 @@ const WRITE_PROBES: { name: string; sql: string }[] = [
     sql: `INSERT INTO policy_passages (org_id, document_id, line, content, embedding) VALUES ('${B}', 'discounts', 99, 'Planted', array_fill(0.1::float8, ARRAY[1024])::vector)`,
   },
   { name: "company_playbooks: write B's playbook", sql: `INSERT INTO company_playbooks (org_id, signoff_steps) VALUES ('${B}', '["Planted"]')` },
+  { name: "draft_submissions: insert B's receipt", sql: `INSERT INTO draft_submissions (org_id, draft_id, draft_version, order_no) VALUES ('${B}', '00000000-0000-4000-8000-000000000001', 1, 'SO-990001')` },
   {
     name: "order_imports: start an import for B",
     sql: `INSERT INTO order_imports (org_id, import_id, created_by, total_rows) VALUES ('${B}', gen_random_uuid(), 'x', 1)`,
@@ -213,7 +215,7 @@ async function runQueryCheck(catalog: CatalogEntry[] = CATALOG): Promise<string[
 // PLANTED BUG 3 mentions it in its JOIN (c.org_id = o.org_id) and still reads every company.
 // Queries are read as assembled: ${NAME} is replaced by that constant from the same file, and
 // a constant used only as such a fragment is checked inside every query that uses it.
-const ROOT_REF = /\b(?:FROM|INTO|UPDATE)\s+(?:staging\.)?(?:categories|customers|products|orders|order_items|tenants|company_settings|company_playbooks|order_imports|order_import_rows|policy_documents|policy_passages|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf)\b/i;
+const ROOT_REF = /\b(?:FROM|INTO|UPDATE)\s+(?:staging\.)?(?:categories|customers|products|orders|order_items|tenants|company_settings|company_playbooks|draft_submissions|order_imports|order_import_rows|policy_documents|policy_passages|flat_sales|sales_1nf|orders_2nf|products_2nf|order_lines_2nf)\b/i;
 const SCOPED = /\borg_id\s*=\s*\$\d+|\bINSERT\s+INTO\s+[\w.]+\s*\([^)]*\borg_id\b/i;
 
 function findUnscopedQueries(sources: Record<string, string>): string[] {
@@ -264,6 +266,10 @@ beforeAll(async () => {
       B,
       JSON.stringify([`${B_MARK} sign-off`]),
     ]),
+  );
+  // A receipt for the same draft ID in each company, so the matrix shows that neither finds the other's.
+  await withTestDb((client) =>
+    client.query("INSERT INTO draft_submissions (org_id, draft_id, draft_version, order_no) VALUES ($1, $3, 1, 'SO-1'), ($2, $3, 1, $4)", [A, B, MATRIX_DRAFT, `${B_MARK} SO-1`]),
   );
   // Step 12: the same user ID has an import with a failed row in each company, B's the newer one.
   await withTestDb(async (client) => {
@@ -442,4 +448,3 @@ describe("the query check catches what the matrix cannot", () => {
     expect(findUnscopedQueries({ "planted.ts": `const SQL = \`${UNSCOPED_SQL}\`;` })).toHaveLength(1);
   });
 });
-

@@ -4,7 +4,8 @@ import { z } from "zod";
 import { compareDesigns, ComparisonSchema, type Comparison } from "./compare";
 import type { Adapter } from "./auth";
 import { CompanyListSchema, CompanyRefusal, inviteMember, listMyCompanies, removeMember } from "./company";
-import { DatabaseError, Rejection } from "./db";
+import { CommitUnknown, DatabaseError, Rejection } from "./db";
+import { AlreadySubmitted, SubmissionSuperseded, withDraftSubmission } from "./draft-submissions";
 import { EmbeddingError, type Embedder } from "./embed";
 import { MEMBER_LIMIT, MemberListSchema, listCompanyMembers, type MemberList } from "./members";
 import { answerQuestion, LIMIT_DEFAULT, LIMIT_MAX, QuestionSchema, type Answer, type Row } from "./questions";
@@ -634,6 +635,7 @@ export function createServer(options: SalesServerOptions): McpServer {
         return { content: [{ type: "text", text: describeOrder(order) }], structuredContent: order };
       } catch (error) {
         if (error instanceof Rejection) return toolError(`${error.message} Nothing was saved.`);
+        if (error instanceof CommitUnknown) return toolError("The database did not confirm whether the order was saved. Use list_orders to check before trying again.");
         logDatabaseError("create_order", error);
         return toolError(DATABASE_DOWN);
       }
@@ -809,9 +811,16 @@ export function createServer(options: SalesServerOptions): McpServer {
       if (limited) return limited;
       try {
         const cleared = await userState().clearDraft();
+        if (cleared === "busy") return toolError("This draft is being submitted. Try again in 30 seconds.");
+        const text =
+          cleared === "unconfirmed"
+            ? "Your draft order was cleared. An earlier submit_draft of it got no answer, so use list_orders to check whether that order was saved. If it is not there, check again in a minute before ordering the same products again."
+            : cleared
+              ? "Your draft order was cleared."
+              : "You had no draft order, so there was nothing to clear.";
         return {
-          content: [{ type: "text", text: cleared ? "Your draft order was cleared." : "You had no draft order, so there was nothing to clear." }],
-          structuredContent: { cleared },
+          content: [{ type: "text", text }],
+          structuredContent: { cleared: cleared !== false },
         };
       } catch {
         return toolError(DRAFT_DOWN);
@@ -827,7 +836,7 @@ export function createServer(options: SalesServerOptions): McpServer {
         "Record the signed-in user's draft order as a real sales order, dated today, then clear the draft. " +
         "Use it when the user confirms the draft (show it with view_draft first). " +
         "It works exactly like create_order: each line is charged at today's list price, and the order and its lines are saved together or not at all. " +
-        "If saving fails, the draft is kept so the user can fix it and try again. Calling it again after a success finds an empty draft and records nothing.",
+        "If saving fails, the draft is kept so the user can fix it and try again. A retry after a saved order recognizes the same draft and records nothing twice.",
       inputSchema: z.object({}).strict(),
       outputSchema: z.object({
         orderNo: z.string(),
@@ -847,23 +856,64 @@ export function createServer(options: SalesServerOptions): McpServer {
     async () => {
       const limited = await rateLimited("submit_draft");
       if (limited) return limited;
-      let draft: Draft | null;
+      let draft: (Draft & { claimId: string; recovered: boolean }) | "busy" | null;
       try {
-        draft = await userState().getDraft();
+        draft = await userState().beginSubmission();
       } catch {
         return toolError(DRAFT_DOWN);
       }
-      if (!draft || draft.lines.length === 0) return toolError("Your draft order has no products. Use add_to_draft first. Nothing was saved.");
-      if (draft.customerId === null) return toolError("Your draft order has no customer yet. Call add_to_draft with customer_id first. Nothing was saved.");
+      if (draft === "busy") return toolError("Your draft is being submitted. Retry submit_draft in 30 seconds if no answer arrives; it will not create another order.");
+      if (!draft || draft.lines.length === 0) {
+        if (draft) await userState().releaseSubmission(draft, draft.claimId).catch(() => {});
+        return toolError("Your draft order has no products. Use add_to_draft first. Nothing was saved.");
+      }
+      if (draft.customerId === null) {
+        await userState().releaseSubmission(draft, draft.claimId).catch(() => {});
+        return toolError("Your draft order has no customer yet. Call add_to_draft with customer_id first. Nothing was saved.");
+      }
       const customerId = draft.customerId;
       const lines = draft.lines.map((l) => ({ sku: l.sku, quantity: l.quantity }));
+      const submitted = { id: draft.id, version: draft.version };
 
       let order: CreatedOrder;
+      let noReceipt = false;
       try {
         // The same create_order logic and transaction: the company comes from the tenant
         // context, and row-level security checks every row.
-        order = await data.run("submit_draft", "write", (query) => createOrder(query, orgId, customerId, lines));
+        order = await data.run("submit_draft", "write", (query) =>
+          withDraftSubmission(
+            query,
+            orgId,
+            submitted,
+            () => userState().isCurrentSubmission(submitted, draft.claimId),
+            () => { noReceipt = true; },
+            () => createOrder(query, orgId, customerId, lines),
+          ),
+        );
       } catch (error) {
+        if (error instanceof AlreadySubmitted) {
+          if (error.version !== submitted.version) {
+            // The draft holds lines that order doesn't. Keep it, and let the user decide.
+            await userState().releaseSubmission(submitted, draft.claimId).catch(() => {});
+            return toolError(
+              `${error.message} It was changed after that, and nothing was saved now. ` +
+                "To order only what was added since, use clear_draft and start a new draft with those products.",
+            );
+          }
+          await userState().clearSavedDraft(submitted, draft.claimId).catch(() => false);
+          return toolError(`${error.message} Nothing was saved a second time. Use list_orders to see that order.`);
+        }
+        if (error instanceof CommitUnknown) {
+          logDatabaseError("submit_draft", error);
+          return toolError("The database did not confirm whether the order was saved. Retry submit_draft in 30 seconds; it will check before creating an order.");
+        }
+        if (error instanceof SubmissionSuperseded) return toolError(error.message);
+        if (draft.recovered && !noReceipt) {
+          logDatabaseError("submit_draft", error);
+          return toolError("The earlier submission may still finish. Your draft is paused; retry submit_draft in 30 seconds to check its outcome.");
+        }
+        // Either this is the first attempt, or the database showed that no earlier one saved the draft.
+        await userState().releaseSubmission(submitted, draft.claimId).catch(() => {});
         if (error instanceof Rejection) return toolError(`${error.message} Nothing was saved; your draft is unchanged.`);
         logDatabaseError("submit_draft", error);
         return toolError(DATABASE_DOWN.replace("Nothing was changed.", "Nothing was saved; your draft is unchanged."));
@@ -873,13 +923,13 @@ export function createServer(options: SalesServerOptions): McpServer {
       // Only now, after the order is committed, clear the draft, and only the version saved.
       let draftCleared = false;
       try {
-        draftCleared = await userState().clearDraftIfVersion(draft.version);
+        draftCleared = await userState().clearSavedDraft(submitted, draft.claimId);
       } catch {
         draftCleared = false;
       }
       const note = draftCleared
         ? "Your draft was cleared."
-        : "Your draft was NOT cleared (it changed while the order was being saved, or could not be reached): check it with view_draft before submitting again, or the same products will be ordered twice.";
+        : "Your draft could not be cleared after the order was saved. Retry submit_draft in 30 seconds to reconcile it; the same draft will not create another order.";
       return { content: [{ type: "text", text: `${describeOrder(order)}\n${note}` }], structuredContent: { ...order, draftCleared } };
     },
   );
