@@ -2,7 +2,7 @@ Live URL: PENDING (not deployed yet).
 
 # Step 20 notes: billing and distribution
 
-Status: built, not deployed. The typecheck and the architecture check pass. The tests are written and have not run yet. No Stripe account is connected yet, so no test purchase has been made.
+Status (21 December 2026): built, **not deployed**. The typecheck and the architecture check pass. In CI on commit c3f276a every test file passed except one check in `security.spec.ts`, which mistook Stripe's own API key header for the user's token; that check and two slow tests were corrected afterwards, and the next CI run on GitHub tests them. No Stripe account is connected yet, so no test purchase has been made.
 
 ## What this step adds
 

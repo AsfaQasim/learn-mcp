@@ -389,7 +389,10 @@ describe("secrets and the audit log", () => {
     const capture = (...args: unknown[]) => void seen.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
     const spies = (["log", "warn", "error"] as const).map((m) => vi.spyOn(console, m).mockImplementation(capture));
     try {
-      for (const name of Object.keys(POLICY)) seen.push(JSON.stringify(await rpcAs({}, "tools/call", { name, arguments: {} }, as(token))));
+      // All at once: one by one, the plan check on every call takes this past the time limit.
+      const results = await Promise.all(Object.keys(POLICY).map((name) => rpcAs({}, "tools/call", { name, arguments: {} }, as(token))));
+      seen.push(...results.map((result) => JSON.stringify(result)));
+      expect(results).toHaveLength(Object.keys(POLICY).length);
       // Silence proves nothing: a read must have worked, and its log line must have been captured.
       const read = await callOnce(1, "get_company_settings", {}, as(token));
       expect(read.result?.isError, textOf(read)).toBeFalsy();
@@ -437,7 +440,10 @@ describe("source rules that a running test cannot see", () => {
   it("widgets never insert HTML, and nothing sends the caller's token anywhere", () => {
     expect(Object.keys(env.TEST_SOURCES).filter((f) => f.endsWith(".tsx")).length).toBeGreaterThan(3);
     expect(broken(/dangerouslySetInnerHTML|\.innerHTML|insertAdjacentHTML|document\.write/)).toEqual([]);
-    expect(broken(/["']?authorization["']?\s*:|headers\.set\(\s*["']authorization/i)).toEqual([]);
+    // The one exception is Stripe's own API key, sent to Stripe: that exact line, once, and nothing else.
+    const sendsAuth = /["']?authorization["']?\s*:.*|headers\.set\(\s*["']authorization.*/gi;
+    const found = Object.entries(env.TEST_SOURCES).flatMap(([file, text]) => [...text.matchAll(sendsAuth)].map((m) => `${file}: ${m[0].trim()}`));
+    expect(found).toEqual(["stripe.ts: authorization: `Bearer ${secretKey}`,"]);
   });
 
   it("the request a tool can look at has no token in it", async () => {

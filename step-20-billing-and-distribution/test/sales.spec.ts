@@ -277,10 +277,9 @@ describe("tenant isolation: each company reads only its own sales", () => {
     const empty = await newCaller("iso-b");
     await seedCompany(orgOf(seeded));
 
-    for (const question of QUESTIONS) {
-      const answer = await ask(empty, question);
-      expect(answer.rows, question).toEqual([]);
-    }
+    // All at once, like the test below: one by one, the plan check on every call takes this past the time limit.
+    const answers = await Promise.all(QUESTIONS.map((question) => ask(empty, question)));
+    QUESTIONS.forEach((question, i) => expect(answers[i]!.rows, question).toEqual([]));
     const compare = await callTool(1, "compare_designs", { comparison: "customer_cities" }, asCaller(empty.accessToken));
     expect(compare.result?.isError).toBe(true);
     expect(textOf(compare)).toContain("no flat spreadsheet");
