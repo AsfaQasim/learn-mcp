@@ -22,6 +22,7 @@
     "check:architecture": "bash scripts/check-architecture.sh",
     "evals": "node --env-file-if-exists=.dev.vars scripts/evals.ts",
     "smoke": "node scripts/smoke-test.ts",
+    "oracle": "node scripts/compare-oracle.ts",
     "build:widgets": "node scripts/build-widgets.ts",
     "build:skills": "node scripts/build-skills.ts",
     "build:staging": "npm run build:widgets && npm run build:skills && cf build --mode staging",

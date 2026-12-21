@@ -212,12 +212,12 @@ First runs on 2026-12-16, on real Postgres (a database of its own for each run),
 | File | Result |
 | --- | --- |
 | `tenancy/cross-tenant` | 25 of 26. The failed one was a mistake in the test itself, corrected since. Rerun the same evening: 26 of 26 |
-| `security` | 20 of 21. The same: test data corrected, rerun PENDING |
-| `auth` | 24 of 25. The same: the server refuses a forged company now, rerun PENDING |
+| `security` | 20 of 21. The same: test data corrected, later rerun: 21 of 21 |
+| `auth` | 24 of 25. The same: the server refuses a forged company now, later rerun: all pass |
 | `discovery`, `observability`, `environments` | all pass (4, 3 and 2) |
 | `stock`, `orders` | all pass (9 and 12) |
 
-The typecheck and the architecture check are clean. Full run in one go, on GitHub (CI, commit c3f276a, 21 December 2026): every file passes except one check in `security` that depended on how fast the machine was (the limit for all calls). That test was corrected afterwards, and the next CI run on GitHub tests it.
+The typecheck and the architecture check are clean. Full run in one go, on GitHub (CI, commit c3f276a, 21 December 2026): every file passes except one check in `security` that depended on how fast the machine was (the limit for all calls). That test was corrected afterwards, and every file passes in CI at commit `20b494b`. The evidence package is [VERIFICATION.md](VERIFICATION.md): levels 1 and 2 have run, 3 and 4 are PENDING.
 
 ## Required reading: the service I would sell first
 

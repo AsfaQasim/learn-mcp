@@ -20,6 +20,7 @@ For **staging** first, then the same for production. The learner does the steps 
 - [ ] Each line of the live check on staging says `PASS`.
 - [ ] The evals ran, or the manual pass in `evals/RESULTS.md` is newer than the last change to a tool's text.
 - [ ] You tried one question and one change on staging in Claude.
+- [ ] `npm run oracle -- <staging origin> --seed staging` matches, the browser check on staging was repeated as a test user, and `VERIFICATION.md` names this commit.
 - [ ] You approve `production`. The files that go live are the ones from this run.
 - [ ] For 15 minutes, look at the logs: `tool_call` with outcome `error`, and answers 401, 403 and 500.
 

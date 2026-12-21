@@ -9,9 +9,13 @@
  * that are never printed), through the real OAuth flow. Alice's company gets the grocer sample and
  * Bob's the pharmacy. Then it checks sign-in, the tools, the screens, one purchase order from
  * request to shelf, and that neither company sees the other. It exits with 1 when a check fails.
+ * The server refuses an invitation until the invited address is verified. So the staff checks need
+ * an address whose mail you can read (--invitee-email you@example.com) and an email service on the
+ * server; without the flag they are reported as skipped.
  * The two test companies stay behind. Nothing secret is printed.
  */
 import { existsSync } from "node:fs";
+import { createInterface } from "node:readline/promises";
 import pg from "pg";
 import { connect, type Connection, type FetchFn } from "../test/oauth-flow.ts";
 import { directUrl, guardProduction, SHARED_DATABASE, withDatabase, type Target } from "./lib/neon-env.ts";
@@ -30,6 +34,10 @@ if (seedTarget) {
   guardProduction(seedTarget, args.includes("--confirm-production"));
   if (existsSync(".env.neon")) process.loadEnvFile(".env.neon");
 }
+
+const inviteeIndex = args.indexOf("--invitee-email");
+const inviteeEmail = inviteeIndex >= 0 ? args[inviteeIndex + 1] : undefined;
+if (inviteeIndex >= 0 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(inviteeEmail ?? "")) throw new Error("--invitee-email takes an email address you can read");
 
 const ENVELOPE = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -117,7 +125,7 @@ async function main() {
 
   // 2. Two new users through the real OAuth flow (spaced out for the sign-in rate limit).
   const a = account("alice");
-  const b = account("bob");
+  const b = inviteeEmail ? { ...account("bob"), email: inviteeEmail } : account("bob");
   const alice = await connect(http, base, a, { mode: "sign-up" });
   check("Alice signed up through OAuth", !!alice.accessToken, alice.pages.join(" -> "));
   await sleep(4_000);
@@ -173,7 +181,20 @@ async function main() {
     // Staff, then nothing: each change counts from Bob's next call.
     const invite = await tool(alice.accessToken, "invite_member", { email: b.email, role: "staff" });
     const id = new URL(String(invite.reply?.result?.structuredContent?.acceptUrl)).searchParams.get("id");
-    const accepted = await fetch(`${base}/api/auth/organization/accept-invitation`, { method: "POST", headers: { "content-type": "application/json", origin: base, cookie: bob.cookie }, body: JSON.stringify({ invitationId: id }) });
+    const post = (path: string, body: object) => fetch(`${base}/api/auth${path}`, { method: "POST", headers: { "content-type": "application/json", origin: base, cookie: bob.cookie }, body: JSON.stringify(body) });
+    const early = await post("/organization/accept-invitation", { invitationId: id });
+    check("Bob, email not verified yet, cannot accept", early.status === 403, `HTTP ${early.status}`);
+    if (!inviteeEmail) {
+      console.log("INFO  staff, approval-refusal and removal checks skipped: rerun with --invitee-email <an address you can read>");
+      console.log(failures === 0 ? "\nALL PASS (staff checks skipped)" : `\n${failures} FAILED`);
+      process.exit(failures === 0 ? 0 : 1);
+    }
+    const sent = await post("/send-verification-email", { email: b.email, callbackURL: "/accept-invitation" });
+    if (!sent.ok) throw new Error(`no verification email was sent (HTTP ${sent.status}): is EMAIL_PROVIDER set up?`);
+    const prompt = createInterface({ input: process.stdin, output: process.stdout });
+    await prompt.question("Open the link in the email, then press Enter here. ");
+    prompt.close();
+    const accepted = await post("/organization/accept-invitation", { invitationId: id });
     check("Bob accepts Alice's invitation", accepted.ok, `HTTP ${accepted.status}`);
     await sleep(4_000);
     const there = await connect(http, base, b, { mode: "sign-in", companyId: orgA });
