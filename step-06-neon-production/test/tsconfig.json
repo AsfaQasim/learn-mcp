@@ -2,7 +2,7 @@
   // Same settings as the Worker, plus the types for cloudflare:test and cloudflare:workers.
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["../worker-configuration.d.ts", "node", "@cloudflare/vitest-plugin/types"]
+    "types": ["node", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["./**/*.ts", "../worker-configuration.d.ts"]
+  "include": ["./**/*.ts", "../.cloudflare/types"]
 }

@@ -5,8 +5,8 @@ import { defineConfig } from "vitest/config";
 import { readMigrations } from "./scripts/lib/migrations.ts";
 import { testDatabase } from "./test/neon-test-db.ts";
 
-// Runs every test inside the Workers runtime (workerd), using this step's wrangler
-// config. AUTH_DB is a local emulation, never the deployed database.
+// Runs every test inside the Workers runtime (workerd), using this step's
+// cloudflare.config.ts. AUTH_DB is a local emulation, never the deployed database.
 //
 // The sales database is REAL Postgres, not a mock: each test run creates its
 // own database on the step-06-dev Neon branch (test/global-setup.ts), applies
@@ -14,21 +14,21 @@ import { testDatabase } from "./test/neon-test-db.ts";
 // wrong SQL statement, or a row-level security policy that lets rows through.
 // The connection strings come from the git-ignored .env.neon and are never printed.
 export default defineConfig(async () => {
-  const envFile = path.join(__dirname, ".env.neon");
+  const envFile = path.join(import.meta.dirname, ".env.neon");
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const db = testDatabase();
   // The Worker under test reaches the run's database through its HYPERDRIVE binding (from
-  // wrangler.jsonc), as the connector role, exactly as in production (minus the pooling).
+  // cloudflare.config.ts), as the connector role, exactly as in production (minus the pooling).
   // The plugin reads a binding's local string only from this variable, the same one
   // `npm run dev` sets. It lives in this process's memory, never in a file.
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = db.appUrl;
 
   // The same SQL files the CLIs use, read here in Node and handed to the tests.
-  const d1Migrations = await readD1Migrations(path.join(__dirname, "migrations"));
+  const d1Migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
   const neonMigrations = await readMigrations();
   // The Worker's source files, for the static query check (test/rls.spec.ts, "the query check"):
   // the tests run inside workerd, which has no file system of its own.
-  const srcDir = path.join(__dirname, "src");
+  const srcDir = path.join(import.meta.dirname, "src");
   const sources = Object.fromEntries(
     readdirSync(srcDir)
       .filter((f) => f.endsWith(".ts"))
@@ -38,7 +38,7 @@ export default defineConfig(async () => {
   return {
     plugins: [
       cloudflareTest({
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: true,
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: d1Migrations,
