@@ -217,7 +217,7 @@ First runs on 2026-12-16, on real Postgres (a database of its own for each run),
 | `discovery`, `observability`, `environments` | all pass (4, 3 and 2) |
 | `stock`, `orders` | all pass (9 and 12) |
 
-The typecheck and the architecture check are clean. A full run in one go is PENDING.
+The typecheck and the architecture check are clean. Full run in one go, on GitHub (CI, commit c3f276a, 21 December 2026): every file passes except one check in `security` that depended on how fast the machine was (the limit for all calls). That test was corrected afterwards, and the next CI run on GitHub tests it.
 
 ## Required reading: the service I would sell first
 

@@ -358,14 +358,14 @@ describe("secrets and the audit log", () => {
 describe("the limit for all calls", () => {
   it("refuses a user's reads too once they pass the limit, and leaves a colleague alone", async () => {
     const other = await colleague();
-    // The limit counts per minute of the clock, so start with at least half a minute left.
-    const left = 60_000 - (Date.now() % 60_000);
-    if (left < 30_000) await new Promise((resolve) => setTimeout(resolve, left + 500));
-    // Use up 119 of the 120 calls a minute on the user's own counter. Real calls would do the
-    // same, but on a slow machine 120 of them take longer than the minute.
-    for (let used = 0; used < 119; used += 1) await env.CALL_LIMIT.limit({ key: tenantObjectName(ctx) });
+    // The limit counts per minute of the clock. Start in a new minute: on a fast machine the
+    // earlier tests' calls by this same user are in the current one, and would count here.
+    await new Promise((resolve) => setTimeout(resolve, 60_500 - (Date.now() % 60_000)));
     const view = async (who: string) => textOf(await callOnce(1, "view_order_draft", {}, as(who)));
     expect(await view(token)).not.toContain("Too many calls");
+    // Use up the 120 calls a minute on the user's own counter. Real calls would do the same,
+    // but on a slow machine 120 of them take longer than the minute.
+    for (let used = 0; used < 120; used += 1) await env.CALL_LIMIT.limit({ key: tenantObjectName(ctx) });
     expect(await view(token)).toContain("Too many calls");
     expect(await view(other.here)).not.toContain("Too many calls");
   }, 180_000);
