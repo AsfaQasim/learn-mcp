@@ -5,7 +5,7 @@ import { EVENTS_QUEUE, handleEvents, type EventEnv, type EventMessage } from "..
 import { createOrderWithEvents, cursorOf, type Occurrence } from "../../src/events";
 import { placementOf, tenantData } from "../../src/tenant";
 import { network } from "../../src/webhook";
-import { flowFetch, newCaller, reconnect, type Caller } from "../callers";
+import { flowFetch, type Caller, newCaller, reconnect, verifyEmail } from "../callers";
 import { asCaller, BASE, callTool, rpcAs } from "../mcp";
 import { peekClaims } from "../oauth-flow";
 import { loadTinyCompany, orgOf } from "../pg";
@@ -69,6 +69,7 @@ beforeAll(async () => {
   await loadTinyCompany(orgOf(A));
   await loadTinyCompany(orgOf(B));
   const invite = (await callTool(1, "invite_member", { email: A.email }, asCaller(B.accessToken))).result?.structuredContent as { acceptUrl: string };
+  await verifyEmail(A); // invitations need a verified email (S07-22)
   const accepted = await flowFetch(`${BASE}/api/auth/organization/accept-invitation`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: BASE, cookie: A.cookie },
@@ -129,6 +130,23 @@ describe("events stay in their company", () => {
     // Not a member there at all.
     await run({ ...forB, tenant: { ...forB.tenant, orgId: orgOf(A) } });
     expect(sent).toEqual([]);
+  });
+
+  it("a person demoted while the event was on its way still gets it: every member may read orders", async () => {
+    const setRole = (role: string) =>
+      env.AUTH_DB.prepare('UPDATE "member" SET "role" = ?1 WHERE "organizationId" = ?2 AND "userId" = ?3').bind(role, orgOf(B), userOf(B)).run();
+    const { order, messages, run } = await publishOrder(B);
+    const forB = messages.find((m) => m.tenant.userId === userOf(B))!;
+    await setRole("member");
+    try {
+      await run(forB);
+      expect(sent.map((s) => s.url)).toEqual([addressOf("b")]);
+      // Nothing an admin sees and a member does not: the event holds only what list_orders shows.
+      expect(sent[0]!.event.data).toEqual({ orderNo: order.orderNo, orderDate: order.orderDate, customer: order.customer, total: order.total });
+      expect((await callTool(1, "list_company_members", {}, asCaller(B.accessToken))).result?.isError).toBe(true);
+    } finally {
+      await setRole("admin");
+    }
   });
 
   it("a person removed while the event was on its way gets nothing, then or later", async () => {

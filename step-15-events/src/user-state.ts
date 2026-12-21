@@ -35,6 +35,9 @@ export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 export const WRITE_LIMIT = 20;
 export const WRITE_WINDOW_MS = 60 * 1000;
 
+/** How long one submit_draft call owns the draft before a retry may take over. */
+export const CLAIM_MS = 30_000;
+
 export interface DraftLine {
   sku: string;
   product: string;
@@ -44,6 +47,8 @@ export interface DraftLine {
 }
 
 export interface Draft {
+  /** Stable across edits; a new draft gets a new ID. Used to identify a submitted order. */
+  id: string;
   customerId: number | null;
   customer: string | null;
   lines: DraftLine[];
@@ -76,6 +81,9 @@ export class UserState extends DurableObject<Env> {
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS draft_meta (
         id INTEGER PRIMARY KEY CHECK (id = 1),
+        draft_id TEXT,
+        submitting INTEGER NOT NULL DEFAULT 0,
+        claim_id TEXT,
         customer_id INTEGER,
         customer_name TEXT,
         version INTEGER NOT NULL,
@@ -90,6 +98,11 @@ export class UserState extends DurableObject<Env> {
       );
       CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL);
     `);
+    const columns = this.sql.exec<{ name: string }>("PRAGMA table_info(draft_meta)").toArray();
+    if (!columns.some((column) => column.name === "draft_id")) this.sql.exec("ALTER TABLE draft_meta ADD COLUMN draft_id TEXT");
+    if (!columns.some((column) => column.name === "submitting")) this.sql.exec("ALTER TABLE draft_meta ADD COLUMN submitting INTEGER NOT NULL DEFAULT 0");
+    if (!columns.some((column) => column.name === "claim_id")) this.sql.exec("ALTER TABLE draft_meta ADD COLUMN claim_id TEXT");
+    this.sql.exec("UPDATE draft_meta SET draft_id = ? WHERE draft_id IS NULL", crypto.randomUUID());
     this.subscriptions = new Subscriptions(this.sql);
   }
 
@@ -112,8 +125,8 @@ export class UserState extends DurableObject<Env> {
   /** The current draft, or null when there is none. */
   getDraft(): Draft | null {
     const meta = this.sql
-      .exec<{ customer_id: number | null; customer_name: string | null; version: number; updated_at: number }>(
-        "SELECT customer_id, customer_name, version, updated_at FROM draft_meta WHERE id = 1",
+      .exec<{ draft_id: string; customer_id: number | null; customer_name: string | null; version: number; updated_at: number }>(
+        "SELECT draft_id, customer_id, customer_name, version, updated_at FROM draft_meta WHERE id = 1",
       )
       .toArray()[0];
     if (!meta) return null;
@@ -123,7 +136,7 @@ export class UserState extends DurableObject<Env> {
       )
       .toArray()
       .map((l) => ({ sku: l.sku, product: l.product, quantity: l.quantity, listPrice: l.list_price }));
-    return { customerId: meta.customer_id, customer: meta.customer_name, lines, version: meta.version, updatedAt: meta.updated_at };
+    return { id: meta.draft_id, customerId: meta.customer_id, customer: meta.customer_name, lines, version: meta.version, updatedAt: meta.updated_at };
   }
 
   /**
@@ -132,6 +145,7 @@ export class UserState extends DurableObject<Env> {
    */
   addToDraft(request: AddRequest, now: number = Date.now()): AddResult {
     return this.ctx.storage.transactionSync((): AddResult => {
+      if (this.isSubmitting()) return { ok: false, reason: "This draft is being submitted. Retry submit_draft to resolve it before editing." };
       const current = this.getDraft();
       const lines = new Map((current?.lines ?? []).map((l) => [l.sku, { ...l }]));
       for (const line of request.lines) {
@@ -149,9 +163,10 @@ export class UserState extends DurableObject<Env> {
       const version = (current?.version ?? 0) + 1;
       const customer = request.customer ?? (current?.customerId != null ? { id: current.customerId, name: current.customer ?? "" } : null);
       this.sql.exec(
-        `INSERT INTO draft_meta (id, customer_id, customer_name, version, updated_at) VALUES (1, ?, ?, ?, ?)
+        `INSERT INTO draft_meta (id, draft_id, customer_id, customer_name, version, updated_at) VALUES (1, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET customer_id = excluded.customer_id, customer_name = excluded.customer_name,
            version = excluded.version, updated_at = excluded.updated_at`,
+        current?.id ?? crypto.randomUUID(),
         customer?.id ?? null,
         customer?.name ?? null,
         version,
@@ -174,22 +189,67 @@ export class UserState extends DurableObject<Env> {
     });
   }
 
-  /** Clears the draft. Returns whether there was one. */
-  clearDraft(): boolean {
-    const had = this.getDraft() !== null;
+  /**
+   * Clears the draft. Returns whether there was one, "busy" while a submission is running, or
+   * "unconfirmed" when it cleared a draft whose submission never got an answer: that order may
+   * have been saved. A submission still stalled somewhere then finds its draft gone and stops.
+   */
+  clearDraft(): boolean | "busy" | "unconfirmed" {
+    const draft = this.getDraft();
+    const submitting = this.isSubmitting();
+    if (draft && submitting && Date.now() - draft.updatedAt < CLAIM_MS) return "busy";
     this.deleteDraft();
-    return had;
+    return submitting ? "unconfirmed" : draft !== null;
   }
 
   /**
    * Clears the draft only if it is still the version submit_draft saved, so a line added
    * by another call while the order was being written is not thrown away.
    */
-  clearDraftIfVersion(version: number): boolean {
+  clearSavedDraft(saved: Pick<Draft, "id" | "version">, claimId?: string): boolean {
     const current = this.getDraft();
-    if (!current || current.version !== version) return false;
+    if (!current || current.id !== saved.id) return true;
+    if (current.version !== saved.version) return false;
+    const claim = this.sql.exec<{ submitting: number; claim_id: string | null }>("SELECT submitting, claim_id FROM draft_meta WHERE id = 1").one();
+    if (claim.submitting === 1 && claim.claim_id !== claimId) return false;
     this.deleteDraft();
     return true;
+  }
+
+  /** Claim the snapshot before Neon is called. A retry can read the same claim after a crash. */
+  beginSubmission(): (Draft & { claimId: string; recovered: boolean }) | "busy" | null {
+    return this.ctx.storage.transactionSync(() => {
+      const draft = this.getDraft();
+      if (!draft) return null;
+      // A live request owns the claim for 30 seconds. After an interrupted request,
+      // submit_draft can take it over and check the database's durable receipt.
+      const recovered = this.isSubmitting();
+      if (recovered && Date.now() - draft.updatedAt < CLAIM_MS) return "busy";
+      const claimId = crypto.randomUUID();
+      this.sql.exec("UPDATE draft_meta SET submitting = 1, claim_id = ?, updated_at = ? WHERE id = 1", claimId, Date.now());
+      this.scheduleAlarm();
+      return { ...draft, claimId, recovered };
+    });
+  }
+
+  /** Release a failed, definitely uncommitted attempt so the user can edit or retry. */
+  releaseSubmission(saved: Pick<Draft, "id" | "version">, claimId: string): void {
+    const current = this.getDraft();
+    if (current?.id === saved.id && current.version === saved.version) {
+      this.sql.exec("UPDATE draft_meta SET submitting = 0, claim_id = NULL WHERE id = 1 AND claim_id = ?", claimId);
+    }
+  }
+
+  /** Fences a stale attempt after it obtains the company's database lock. */
+  isCurrentSubmission(saved: Pick<Draft, "id" | "version">, claimId: string): boolean {
+    const current = this.getDraft();
+    if (current?.id !== saved.id || current.version !== saved.version) return false;
+    const claim = this.sql.exec<{ submitting: number; claim_id: string | null }>("SELECT submitting, claim_id FROM draft_meta WHERE id = 1").one();
+    return claim.submitting === 1 && claim.claim_id === claimId;
+  }
+
+  private isSubmitting(): boolean {
+    return this.sql.exec<{ submitting: number }>("SELECT submitting FROM draft_meta WHERE id = 1").toArray()[0]?.submitting === 1;
   }
 
   /**

@@ -24,6 +24,9 @@ export default defineConfig({
       // Signs sessions and encrypts the token signing key. Only its name is here; the value is
       // uploaded with the first deploy, so no request can ever run without it.
       BETTER_AUTH_SECRET: bindings.secret(),
+      // Which service sends the verification email (src/email.ts). "none" until one is set up:
+      // invitations then can't be accepted, because no address can be verified.
+      EMAIL_PROVIDER: bindings.text("none"),
       // real: embeddings from bge-m3 on Workers AI. test: a deterministic local embedder
       // (tests and CI only, no network).
       EMBEDDINGS_MODE: bindings.text("real"),

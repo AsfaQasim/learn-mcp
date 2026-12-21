@@ -1,9 +1,11 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, vi } from "vitest";
 import { tenantObjectName } from "../src/tenant";
-import { DRAFT_TTL_MS, userStateOf, WRITE_LIMIT, WRITE_WINDOW_MS, type UserState } from "../src/user-state";
+import { CLAIM_MS, DRAFT_TTL_MS, UserState, userStateOf, WRITE_LIMIT, WRITE_WINDOW_MS } from "../src/user-state";
 import { callTool, getDefaultToken, textOf, type RpcReply } from "./mcp";
+import { peekClaims } from "./oauth-flow";
 import { loadTinyCompany, orgOf, withTestDb } from "./pg";
 
 /**
@@ -60,13 +62,76 @@ describe("UserState on its own", () => {
   it("clears the draft only if it is still the version that was submitted", async () => {
     const stub = freshObject();
     await stub.addToDraft({ customer: null, lines: [line("SKU-001", 1)], maxLines: 20, maxQuantity: 1000 });
-    const saved = (await stub.getDraft())!.version;
+    const saved = (await stub.getDraft())!;
     // Another call changes the draft while the order is being saved.
     await stub.addToDraft({ customer: null, lines: [line("SKU-002", 1)], maxLines: 20, maxQuantity: 1000 });
-    expect(await stub.clearDraftIfVersion(saved)).toBe(false);
+    expect(await stub.clearSavedDraft(saved)).toBe(false);
     expect((await stub.getDraft())?.lines).toHaveLength(2);
-    expect(await stub.clearDraftIfVersion(saved + 1)).toBe(true);
+    expect(await stub.clearSavedDraft({ id: saved.id, version: saved.version + 1 })).toBe(true);
     expect(await stub.getDraft()).toBeNull();
+  });
+
+  it("claims one snapshot, blocks edits, and recovers an interrupted submission", async () => {
+    const stub = freshObject();
+    await stub.addToDraft({ customer: { id: 1, name: "Customer" }, lines: [line("SKU-001", 1)], maxLines: 20, maxQuantity: 1000 });
+    const saved = (await stub.beginSubmission())!;
+    expect(saved).not.toBe("busy");
+    if (saved === "busy") throw new Error("first claim was busy");
+    expect(await stub.beginSubmission()).toBe("busy");
+    expect(await stub.clearDraft()).toBe("busy");
+    expect(await stub.addToDraft({ customer: null, lines: [line("SKU-002", 1)], maxLines: 20, maxQuantity: 1000 }))
+      .toMatchObject({ ok: false, reason: expect.stringMatching(/being submitted/) });
+    await runInDurableObject(stub, (_object, state) => {
+      state.storage.sql.exec("UPDATE draft_meta SET updated_at = ? WHERE id = 1", Date.now() - 31_000);
+    });
+    const takeover = await stub.beginSubmission();
+    expect(takeover).toMatchObject({ id: saved.id, version: saved.version });
+    if (!takeover || takeover === "busy") throw new Error("takeover failed");
+    expect(takeover.claimId).not.toBe(saved.claimId);
+    await stub.releaseSubmission(saved, saved.claimId);
+    expect(await stub.clearSavedDraft(saved, saved.claimId)).toBe(false);
+    expect(await stub.clearDraft()).toBe("busy");
+    await stub.releaseSubmission(takeover, takeover.claimId);
+    expect((await stub.addToDraft({ customer: null, lines: [line("SKU-002", 1)], maxLines: 20, maxQuantity: 1000 })).ok).toBe(true);
+    expect(await stub.clearSavedDraft(saved)).toBe(false);
+    expect(await stub.clearDraft()).toBe(true);
+    await stub.addToDraft({ customer: null, lines: [line("SKU-003", 1)], maxLines: 20, maxQuantity: 1000 });
+    const newer = (await stub.getDraft())!;
+    expect(newer.id).not.toBe(saved.id);
+    expect(await stub.clearSavedDraft(saved)).toBe(true);
+    expect((await stub.getDraft())?.id).toBe(newer.id);
+  });
+
+  it("lets the user drop a draft whose submission never got an answer, and stops that submission", async () => {
+    const stub = freshObject();
+    await stub.addToDraft({ customer: { id: 1, name: "Customer" }, lines: [line("SKU-001", 1)], maxLines: 20, maxQuantity: 1000 });
+    const saved = await stub.beginSubmission();
+    if (!saved || saved === "busy") throw new Error("no claim");
+    expect(await stub.clearDraft()).toBe("busy");
+    await runInDurableObject(stub, (_object, state) => {
+      state.storage.sql.exec("UPDATE draft_meta SET updated_at = ? WHERE id = 1", Date.now() - CLAIM_MS - 1000);
+    });
+    expect(await stub.clearDraft()).toBe("unconfirmed");
+    expect(await stub.getDraft()).toBeNull();
+    expect(await stub.isCurrentSubmission(saved, saved.claimId)).toBe(false);
+    expect(await stub.clearDraft()).toBe(false);
+  });
+
+  it("keeps a draft made before drafts had IDs, and gives it one ID for good", async () => {
+    const stub = freshObject();
+    await runInDurableObject(stub, (_object, state) => {
+      // The table as the first deployed version of this step created it, with a draft in it.
+      state.storage.sql.exec(`DROP TABLE draft_meta;
+        CREATE TABLE draft_meta (id INTEGER PRIMARY KEY CHECK (id = 1), customer_id INTEGER, customer_name TEXT, version INTEGER NOT NULL, updated_at INTEGER NOT NULL);`);
+      state.storage.sql.exec("INSERT INTO draft_meta VALUES (1, 7, 'Old Customer', 4, ?)", Date.now());
+      state.storage.sql.exec("INSERT INTO draft_lines (sku, product, quantity, list_price, position) VALUES ('SKU-001', 'Product SKU-001', 3, 100, 0)");
+      const upgraded = new UserState(state, env as never).getDraft()!;
+      expect(upgraded).toMatchObject({ id: expect.stringMatching(/^[0-9a-f-]{36}$/), customerId: 7, customer: "Old Customer", version: 4 });
+      expect(upgraded.lines.map((l) => l.quantity)).toEqual([3]);
+      expect(new UserState(state, env as never).getDraft()!.id).toBe(upgraded.id);
+    });
+    const claim = await stub.beginSubmission();
+    expect(claim).toMatchObject({ customerId: 7, version: 4, recovered: false });
   });
 
   it("the alarm keeps a fresh draft, clears one untouched for 24 hours, and then stops", async () => {
@@ -154,6 +219,178 @@ describe("the draft order tools", () => {
     // Submitting again finds an empty draft and records nothing.
     expect(await refused("submit_draft")).toMatch(/no products/);
   });
+
+  it("submits a draft once under concurrency and after a lost COMMIT answer", async () => {
+    const orgId = orgOf({ accessToken: getDefaultToken()! });
+    const userId = String(peekClaims(getDefaultToken()!).sub);
+    await loadTinyCompany(orgId);
+    const count = () => withTestDb(async (c) =>
+      (await c.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE org_id = $1", [orgId])).rows[0]!.n);
+    const before = await count();
+    const eventCount = () => withTestDb(async (c) => (await c.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM events_outbox WHERE org_id = $1 AND name = 'order.created'", [orgId],
+    )).rows[0]!.n);
+    const eventsBefore = await eventCount();
+
+    await ok("add_to_draft", { customer_id: 1, items: [{ sku: "SKU-001", quantity: 1 }] });
+    const replies = await Promise.all([callTool(71, "submit_draft", {}), callTool(72, "submit_draft", {})]);
+    expect(replies.filter((reply) => !reply.result?.isError)).toHaveLength(1);
+    expect(await count()).toBe(before + 1);
+
+    await ok("add_to_draft", { customer_id: 1, items: [{ sku: "SKU-002", quantity: 1 }] });
+    const stub = userStateOf(env.USER_STATE, { orgId, userId });
+    const saved = (await stub.getDraft())!;
+    const real = Client.prototype.query as unknown as (this: Client, ...args: unknown[]) => Promise<unknown>;
+    let orderClient: Client | null = null;
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(async function (this: Client, ...args: unknown[]) {
+      const result = await real.apply(this, args);
+      if (String(args[0]).includes("INSERT INTO orders")) orderClient = this;
+      if (args[0] === "COMMIT" && orderClient === this) {
+        spy.mockRestore();
+        throw new Error("Connection terminated unexpectedly");
+      }
+      return result;
+    } as never);
+    const uncertain = await refused("submit_draft");
+    expect(uncertain).toMatch(/did not confirm whether the order was saved/);
+    expect(await count()).toBe(before + 2);
+    expect(await refused("clear_draft")).toMatch(/being submitted/);
+    expect(await refused("add_to_draft", { items: [{ sku: "SKU-003", quantity: 1 }] })).toMatch(/being submitted/);
+    await runInDurableObject(stub, (_object, state) => {
+      state.storage.sql.exec("UPDATE draft_meta SET updated_at = ? WHERE id = 1", Date.now() - 31_000);
+    });
+    expect(await refused("submit_draft")).toMatch(/already recorded as order SO-\d+.*Nothing was saved a second time/);
+    expect(await count()).toBe(before + 2);
+    expect(await eventCount()).toBe(eventsBefore + 2);
+    expect(await stub.getDraft()).toBeNull();
+    await ok("add_to_draft", { customer_id: 1, items: [{ sku: "SKU-003", quantity: 1 }] });
+    expect((await stub.getDraft())!.id).not.toBe(saved.id);
+  }, 90_000);
+
+  it("never says an order was not saved when a retry could not check, and never drops lines added later", async () => {
+    const orgId = orgOf({ accessToken: getDefaultToken()! });
+    const userId = String(peekClaims(getDefaultToken()!).sub);
+    await loadTinyCompany(orgId);
+    const stub = userStateOf(env.USER_STATE, { orgId, userId });
+    const count = () => withTestDb(async (c) =>
+      (await c.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE org_id = $1", [orgId])).rows[0]!.n);
+    const age = () => runInDurableObject(stub, (_object, state) => {
+      state.storage.sql.exec("UPDATE draft_meta SET updated_at = ? WHERE id = 1", Date.now() - CLAIM_MS - 1000);
+    });
+    const real = Client.prototype.query as unknown as (this: Client, ...args: unknown[]) => Promise<unknown>;
+    /** The connection breaks once: after the order's COMMIT, or instead of the receipt lookup. */
+    const breakOnce = (at: "commit" | "receipt") => {
+      let orderClient: Client | null = null;
+      const spy = vi.spyOn(Client.prototype, "query").mockImplementation(async function (this: Client, ...args: unknown[]) {
+        const sql = String(args[0]);
+        if (at === "receipt" && sql.includes("FROM draft_submissions")) {
+          spy.mockRestore();
+          throw new Error("Connection terminated unexpectedly");
+        }
+        const result = await real.apply(this, args);
+        if (sql.includes("INSERT INTO orders")) orderClient = this;
+        if (at === "commit" && sql === "COMMIT" && orderClient === this) {
+          spy.mockRestore();
+          throw new Error("Connection terminated unexpectedly");
+        }
+        return result;
+      } as never);
+    };
+
+    const before = await count();
+    await ok("add_to_draft", { customer_id: 1, items: [{ sku: "SKU-001", quantity: 1 }] });
+    breakOnce("commit");
+    await refused("submit_draft");
+    expect(await count()).toBe(before + 1);
+
+    // The retry takes over but loses the database before it can look for the receipt.
+    await age();
+    breakOnce("receipt");
+    const unsure = await refused("submit_draft");
+    expect(unsure).toMatch(/may still finish/);
+    expect(unsure).not.toMatch(/Nothing was saved/);
+    expect(await refused("add_to_draft", { items: [{ sku: "SKU-002", quantity: 1 }] })).toMatch(/being submitted/);
+    expect(await refused("clear_draft")).toMatch(/being submitted/);
+
+    // A draft that changed after its order was saved is kept, and the user is told why.
+    await runInDurableObject(stub, (_object, state) => {
+      state.storage.sql.exec("UPDATE draft_meta SET version = version + 1, submitting = 0, claim_id = NULL WHERE id = 1");
+    });
+    await ok("add_to_draft", { items: [{ sku: "SKU-002", quantity: 1 }] });
+    expect(await refused("submit_draft")).toMatch(/already recorded as order SO-\d+\. It was changed after that, and nothing was saved now.*clear_draft/);
+    expect((await ok<DraftView>("view_draft")).lines).toHaveLength(2);
+    expect(await count()).toBe(before + 1);
+    // Its submission is left unanswered, so clearing it must warn that the order may exist.
+    await stub.beginSubmission();
+    await age();
+    const cleared = await callTool(73, "clear_draft", {});
+    expect(cleared.result?.isError).toBeFalsy();
+    expect(textOf(cleared)).toMatch(/got no answer, so use list_orders.*check again in a minute/);
+
+    // create_order has no draft to recognise, so it must never say that nothing was saved.
+    breakOnce("commit");
+    expect(await refused("create_order", { customer_id: 1, items: [{ sku: "SKU-001", quantity: 1 }] })).toMatch(/did not confirm whether the order was saved.*list_orders/);
+    expect(await count()).toBe(before + 2);
+  }, 120_000);
+
+  it("reconciles a saved order when draft cleanup was interrupted", async () => {
+    const orgId = orgOf({ accessToken: getDefaultToken()! });
+    const userId = String(peekClaims(getDefaultToken()!).sub);
+    await loadTinyCompany(orgId);
+    const count = () => withTestDb(async (c) =>
+      (await c.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE org_id = $1", [orgId])).rows[0]!.n);
+    const before = await count();
+    const stub = userStateOf(env.USER_STATE, { orgId, userId });
+
+    await ok("add_to_draft", { customer_id: 1, items: [{ sku: "SKU-002", quantity: 1 }] });
+    const saved = (await stub.getDraft())!;
+    const order = await ok<Submitted>("submit_draft");
+    expect(await count()).toBe(before + 1);
+
+    // Restore the exact durable state that would remain if the Worker stopped after
+    // Neon committed but before the Durable Object cleared this draft.
+    await runInDurableObject(stub, (_object, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO draft_meta (id, draft_id, submitting, claim_id, customer_id, customer_name, version, updated_at) VALUES (1, ?, 1, ?, 1, 'Alpha Store', ?, ?)",
+        saved.id, crypto.randomUUID(), saved.version, Date.now() - 31_000,
+      );
+      state.storage.sql.exec("INSERT INTO draft_lines (sku, product, quantity, list_price, position) VALUES ('SKU-002', 'Basmati', 1, 1000, 0)");
+    });
+    expect(await refused("submit_draft")).toContain(`already recorded as order ${order.orderNo}`);
+    expect(await count()).toBe(before + 1);
+    expect(await stub.getDraft()).toBeNull();
+  }, 90_000);
+
+  it("keeps a draft editable after a definite save failure, then submits the corrected draft once", async () => {
+    const orgId = orgOf({ accessToken: getDefaultToken()! });
+    await loadTinyCompany(orgId);
+    const count = () => withTestDb(async (client) => (await client.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE org_id = $1", [orgId])).rows[0]!.n);
+    const before = await count();
+    await ok("add_to_draft", { customer_id: 1, items: [{ sku: "SKU-001", quantity: 1 }] });
+    const original = await ok<DraftView>("view_draft");
+    const real = Client.prototype.query as unknown as (this: Client, ...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(async function (this: Client, ...args: unknown[]) {
+      if (String(args[0]).includes("INSERT INTO orders")) {
+        spy.mockRestore();
+        throw Object.assign(new Error("forced pre-commit failure"), { code: "23503" });
+      }
+      return real.apply(this, args);
+    } as never);
+    try {
+      expect(await refused("submit_draft")).toMatch(/Nothing was saved; your draft is unchanged/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await count()).toBe(before);
+    expect(await ok<DraftView>("view_draft")).toMatchObject({
+      exists: true, customerId: original.customerId, lines: original.lines, estimatedTotal: original.estimatedTotal,
+    });
+    await ok("add_to_draft", { items: [{ sku: "SKU-002", quantity: 1 }] });
+    const submitted = await ok<Submitted>("submit_draft");
+    expect(submitted.items).toHaveLength(2);
+    expect(await count()).toBe(before + 1);
+    expect((await ok<DraftView>("view_draft")).exists).toBe(false);
+  }, 90_000);
 
   it("refuses unknown customers and SKUs without touching the draft, and keeps a draft it cannot submit", async () => {
     const orgId = orgOf({ accessToken: getDefaultToken()! });

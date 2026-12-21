@@ -1,6 +1,7 @@
 import type { Query } from "../src/db";
 import { COMPARISONS, compareDesigns } from "../src/compare";
 import { FIND_CUSTOMER_SQL, FIND_PRODUCTS_SQL, GROUPINGS, listOrders, NEXT_ORDER_SQL, salesSummary } from "../src/orders";
+import { FIND_SUBMISSION_SQL } from "../src/draft-submissions";
 import { answerQuestion, QUESTIONS } from "../src/questions";
 import { describeSchema } from "../src/schema-info";
 import { testVector } from "../src/embed";
@@ -28,6 +29,9 @@ export interface CatalogEntry {
 export const MATRIX_USER = "matrix-user";
 
 const noWindow = { from: null, to: null };
+
+/** The draft ID of the receipt each company has in the matrix. */
+export const MATRIX_DRAFT = "00000000-0000-4000-8000-000000000002";
 
 export const CATALOG: CatalogEntry[] = [
   { name: "describe_schema", tool: "describe_schema", run: (query) => describeSchema(query) },
@@ -66,6 +70,7 @@ export const CATALOG: CatalogEntry[] = [
   { name: "submit_draft:customer", tool: "submit_draft", run: (query, orgId) => query(FIND_CUSTOMER_SQL, [orgId, 1]) },
   { name: "submit_draft:products", tool: "submit_draft", run: (query, orgId) => query(FIND_PRODUCTS_SQL, [orgId, ["SKU-001", "SKU-002", "SKU-003"]]) },
   { name: "submit_draft:next_number", tool: "submit_draft", run: (query, orgId) => query(NEXT_ORDER_SQL, [orgId]) },
+  { name: "submit_draft:receipt", tool: "submit_draft", run: (query, orgId) => query(FIND_SUBMISSION_SQL, [orgId, MATRIX_DRAFT]) },
   // Step 12: the queue consumer looks up each batch's customers and products (its writes: the
   // write probes), and get_import_status reads the user's own imports.
   { name: "bulk_import_orders:customers", tool: "bulk_import_orders", run: (query, orgId) => query(FIND_CUSTOMERS_SQL, [orgId, [1, 2, 3]]) },

@@ -13,6 +13,23 @@ Status: deployed 2026-12-13, version `bd7593ad-0ff5-4c8f-9491-27bccb2b6135`, liv
 - **A transactional outbox** (migration `0013_events_outbox.sql`) and a queue that publishes from it (`src/event-delivery.ts`).
 - **A small receiver Worker** (`receiver/`) that plays the part of a customer's server, so live webhook delivery can be checked.
 
+## How to run it
+
+```bash
+cd step-15-events
+npm install
+# .dev.vars (from .dev.vars.example) and .env.neon (from .env.neon.example), both git-ignored
+npm run neon:migrate -- dev        # migrations on the development branch
+npm run neon:connector -- dev      # a password for the role the Worker uses
+npm run typecheck
+npm test                           # makes its own database on the development branch and drops it
+npm run eval:retrieval             # the retrieval question set with the test embedder
+npm run db:migrate:local           # the local sign-in database
+npm run dev                        # the Worker on this computer, at /mcp
+```
+
+Production, only with approval: `npm run neon:migrate -- prod --confirm-production` first, then `npm run deploy`, then `npm run smoke -- <url>`.
+
 ## How an event travels
 
 1. `create_order` (or `submit_draft`) writes the order **and** its event in one transaction. A rolled-back order leaves no event.
@@ -108,17 +125,30 @@ From the [client support matrix](https://modelcontextprotocol.io/extensions/clie
 - Worker `learn-mcp-step-15-receiver`, for the webhook check only.
 - Neon branch `step-15` (from `step-14`) and two Hyperdrive configs, caching off: `learn-mcp-step-15-db` and `learn-mcp-step-15-enterprise-db`.
 
+## Fixed after the first deploy (2026-12-15)
+
+A later review found two bugs.
+
+**One draft, one order.** Two `submit_draft` calls at the same moment, or a retry after the database saved the order but its answer was lost, could record the same draft as two orders.
+
+- Each draft now has an ID made by the server. The order and a receipt (`draft_submissions`, migration 0015) are saved in one transaction, under the company's order lock. A repeated submit finds the receipt, names the order that already exists and saves nothing.
+- The user's Durable Object lets one call at a time submit a draft, and blocks edits meanwhile. If that call never finishes, a retry can take over after 30 seconds. An older call that wakes up later finds that it lost its turn, and stops.
+- When nobody can know whether an order was saved, the tool says so. It never says "nothing was saved" unless the database showed that.
+- The migration number skips ahead because steps 12 to 16 already use the numbers in between.
+
+**No pointless retries, and no wrong "refused".** The Workflow threw `NonRetryableError` inside the database transaction helper, which wrapped it, so a hopeless step was tried again. It is now thrown outside. The roles are checked inside the transaction, with the report's row locked, and only while the report still waits: a publish step that runs again after its work was saved finds the report published, even if the approver lost the admin role since.
+
+Tests: TESTS_LINE
+
 ## Tests added or changed
 
 - `test/events.spec.ts` (new): the order and its event together; **a rolled-back order sends nothing**; the threshold once per month; every refusal of the four methods; paging; a real delivery through the queue with its signature checked; **a message delivered twice is sent once**; a queue that is down loses nothing; retries and giving up; the address checked again before each delivery; which addresses are refused.
 - `test/tenancy/events-isolation.spec.ts` (new): **one company never receives another company's events**, also for a person who is a member of both; nobody can end another person's subscription; a crossed envelope sends nothing; a person removed while an event is on its way gets nothing.
 - The tool list, migration and row-level security checks cover the new tool, table and queries.
 
-Results (2026-12-13, on `shared-dev`, one file at a time). The suite has not had one complete green run yet:
+Results (2026-12-14, on `shared-dev`, one file at a time): the full suite, **22 files, 270 tests, all passed** in one run.
 
-- `events.spec.ts` and `events-isolation.spec.ts`: 36 of 37 passed. The failure was real: an event published while somebody subscribed was sent twice. A delivery now claims its event first, and a new test for that passes.
-- The tool list, migrations, row-level security, orders, user state and cross-tenant files: 78 of 79 passed. The failure ("concurrent orders") was a dropped database connection. It has not been run again.
-- The delivery tests after the fix: 5 passed, and 1 stopped on a dropped connection. The run was then interrupted, so the rest of that group has not been run again.
+Two earlier partial runs had three failures. One was real: an event published while somebody subscribed was sent twice. A delivery now claims its event first, and a new test covers it. The other two were dropped database connections ("Connection terminated unexpectedly"), and both tests passed in the full run.
 
 Live smoke test, 2026-12-13:
 

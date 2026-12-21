@@ -146,14 +146,16 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<ReportEnv, ReportPar
       const content = await step.do("compute totals", async () => combinePages(pages));
 
       const saved = await step.do("save report", DATABASE_STEP, async () => {
-        if ((await currentRole(this.env.AUTH_DB, orgId, userId)) === null) return { refused: STARTER_REMOVED };
-        return inTenant("report_save", async (query) => {
+        const found = await inTenant("report_save", async (query) => {
           const status = await lockReport(query, tenant, reportId);
-          if (status === "running") await saveContent(query, orgId, reportId, content);
-          // Already saved by an earlier try of this step: nothing to do.
-          else if (status !== "waiting_approval") throw new NonRetryableError("the report row is missing or already ended");
-          return { refused: null };
+          if (status === "running") {
+            if ((await currentRole(this.env.AUTH_DB, orgId, userId)) === null) return { status, refused: STARTER_REMOVED };
+            await saveContent(query, orgId, reportId, content);
+          }
+          return { status, refused: null };
         });
+        if (found.status !== "running" && found.status !== "waiting_approval") throw new NonRetryableError("the report row is missing or already ended");
+        return { refused: found.refused };
       });
       if (saved.refused) {
         log("refused");
@@ -171,14 +173,17 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<ReportEnv, ReportPar
 
       // The approval may be minutes old by the time this runs, so both people are checked now.
       const published = await step.do("publish", DATABASE_STEP, async () => {
-        if ((await currentRole(this.env.AUTH_DB, orgId, approval.approverId)) !== "admin") return { refused: APPROVER_LOST };
-        if ((await currentRole(this.env.AUTH_DB, orgId, userId)) === null) return { refused: STARTER_REMOVED };
-        return inTenant("report_publish", async (query) => {
+        const found = await inTenant("report_publish", async (query) => {
           const status = await lockReport(query, tenant, reportId);
-          if (status === "waiting_approval") await publish(query, orgId, reportId, approval.approverId);
-          else if (status !== "published") throw new NonRetryableError("the report row is missing or already ended");
-          return { refused: null };
+          if (status === "waiting_approval") {
+            if ((await currentRole(this.env.AUTH_DB, orgId, approval.approverId)) !== "admin") return { status, refused: APPROVER_LOST };
+            if ((await currentRole(this.env.AUTH_DB, orgId, userId)) === null) return { status, refused: STARTER_REMOVED };
+            await publish(query, orgId, reportId, approval.approverId);
+          }
+          return { status, refused: null };
         });
+        if (found.status !== "waiting_approval" && found.status !== "published") throw new NonRetryableError("the report row is missing or already ended");
+        return { refused: found.refused };
       });
       if (published.refused) {
         log("refused");

@@ -1,5 +1,6 @@
 import { introspectWorkflowInstance } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { Client } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { APPROVAL_EVENT } from "../src/report-workflow";
 import { combinePages, insertReport, readPage, reportView, type ReportView } from "../src/reports";
@@ -48,11 +49,11 @@ const reaches = (reportId: string, status: ReportView["status"]) =>
 const rowOf = async (reportId: string) => (await data()).run("test", "read", (query) => reportView(query, ctx, reportId));
 
 /** The report row and the run's parameters, as start_sales_report makes them. */
-async function prepared() {
+async function prepared(userId = ctx.userId) {
   const reportId = crypto.randomUUID();
   const window = { from: "2026-01-01", to: "2026-12-31" };
-  await (await data()).run("test", "write", (query) => insertReport(query, ctx, reportId, window));
-  const params = { tenant: { orgId: ctx.orgId, userId: ctx.userId, requestId: ctx.requestId }, ...window };
+  await (await data()).run("test", "write", (query) => insertReport(query, { orgId: ctx.orgId, userId }, reportId, window));
+  const params = { tenant: { orgId: ctx.orgId, userId, requestId: ctx.requestId }, ...window };
   return { reportId, params };
 }
 
@@ -118,6 +119,42 @@ describe("the report tools, end to end", () => {
 });
 
 describe("the Workflow under failure", () => {
+  it("replays a publish whose COMMIT succeeded but whose step answer was lost", async () => {
+    const { reportId, params } = await prepared();
+    await using run = await introspectWorkflowInstance(env.SALES_REPORT, reportId);
+    await run.modify(async (m) => {
+      await m.disableRetryDelays();
+      await m.mockEvent({ type: APPROVAL_EVENT, payload: { approverId: ctx.userId } });
+    });
+    const real = Client.prototype.query as unknown as (this: Client, ...args: unknown[]) => Promise<unknown>;
+    let publishing: Client | null = null;
+    let publishWrites = 0;
+    let lost = false;
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(async function (this: Client, ...args: unknown[]) {
+      const result = await real.apply(this, args);
+      if (String(args[0]).includes("UPDATE sales_reports SET status = 'published'")) {
+        publishing = this;
+        publishWrites += 1;
+      }
+      if (!lost && args[0] === "COMMIT" && publishing === this) {
+        lost = true;
+        // Authority changed after the effect. A replay must recognize that it already published.
+        await setRole("member");
+        throw new Error("Connection terminated unexpectedly");
+      }
+      return result;
+    } as never);
+    try {
+      await env.SALES_REPORT.create({ id: reportId, params });
+      await run.waitForStatus("complete");
+      expect(await run.getOutput()).toEqual({ status: "published", reason: null });
+      expect((await rowOf(reportId))?.status).toBe("published");
+      expect(publishWrites).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 90_000);
+
   it("retries a failed step on its own and still finishes with the right numbers", async () => {
     const { reportId, params } = await prepared();
     await using run = await introspectWorkflowInstance(env.SALES_REPORT, reportId);
@@ -154,6 +191,39 @@ describe("the Workflow under failure", () => {
     await run.waitForStatus("complete");
     expect(await rowOf(reportId)).toMatchObject({ status: "refused", error: expect.stringMatching(/No admin approved/) });
   }, 90_000);
+
+  it("does not publish when the person who started it is removed while it waits, even if a different admin approves", async () => {
+    // A second member starts the report; the default user, still an admin, approves it.
+    const starter = `starter-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    await env.AUTH_DB.batch([
+      env.AUTH_DB.prepare('INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?1, ?1, ?2, 1, ?3, ?3)').bind(starter, `${starter}@example.test`, now),
+      env.AUTH_DB.prepare('INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt") VALUES (?1, ?2, ?1, \'member\', ?3)').bind(starter, ctx.orgId, now),
+    ]);
+    const { reportId, params } = await prepared(starter);
+    await using run = await introspectWorkflowInstance(env.SALES_REPORT, reportId);
+    await env.SALES_REPORT.create({ id: reportId, params });
+    await vi.waitUntil(async () => (await rowOf(reportId))?.status === "waiting_approval", { timeout: 60_000, interval: 500 });
+
+    await env.AUTH_DB.prepare('DELETE FROM "member" WHERE "organizationId" = ?1 AND "userId" = ?2').bind(ctx.orgId, starter).run();
+    await (await env.SALES_REPORT.get(reportId)).sendEvent({ type: APPROVAL_EVENT, payload: { approverId: ctx.userId } });
+    await run.waitForStatus("complete");
+    const reason = expect.stringMatching(/who started this report is no longer a member/);
+    expect(await run.getOutput()).toMatchObject({ status: "refused", reason });
+    expect(await rowOf(reportId)).toMatchObject({ status: "refused", error: reason });
+  }, 90_000);
+
+  it("ends at once, without retries, when the report's row is not there", async () => {
+    const started = Date.now();
+    const { params } = await prepared();
+    const unknown = crypto.randomUUID();
+    await using run = await introspectWorkflowInstance(env.SALES_REPORT, unknown);
+    await env.SALES_REPORT.create({ id: unknown, params });
+    await run.waitForStatus("errored");
+    // Four retries would take 75 seconds of waiting alone.
+    expect(Date.now() - started).toBeLessThan(60_000);
+    expect(await rowOf(unknown)).toBeNull();
+  }, 120_000);
 });
 
 describe("authority at run time", () => {
