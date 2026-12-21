@@ -5,12 +5,13 @@
   "description": "Step 04: Stockroom account-notes MCP server behind OAuth (Better Auth on D1), with per-company, per-user notes in Workers KV",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "cf dev",
+    "deploy": "cf deploy",
     "test": "vitest run",
-    "typecheck": "wrangler types && tsc && tsc -p test",
-    "db:migrate:local": "wrangler d1 migrations apply learn-mcp-step-04-auth --local",
-    "db:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-04-auth --remote",
+    "typecheck": "cf workers types && tsc && tsc -p test",
+    "build": "cf build",
+    "db:migrate:local": "cf d1 migrations apply c54327d4-52da-4f0a-8899-4a6473e4bdf7 --dir migrations --local",
+    "db:migrate:remote": "cf d1 migrations apply c54327d4-52da-4f0a-8899-4a6473e4bdf7 --dir migrations",
     "smoke": "node scripts/smoke-test.ts"
   },
   "dependencies": {
@@ -25,10 +26,12 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@cloudflare/vitest-plugin": "1.10.3",
     "@types/node": "26.6.11",
+    "cf": "1.1.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.2",
-    "wrangler": "4.171.0"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   }
 }

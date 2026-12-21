@@ -1,7 +1,7 @@
 /**
  * A DELIBERATELY BAD tool design, kept only for the comparison in TOOL-DESIGN.md.
  *
- * Nothing imports this file: it is not part of src/, Wrangler never bundles it,
+ * Nothing imports this file: it is not part of src/, the build never bundles it,
  * and it is never registered on the deployed server. It type-checks (see the
  * tsconfig "include"), so the comparison shows real, compiling code.
  *

@@ -2,17 +2,17 @@ import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-// Runs every test inside the Workers runtime (workerd), using this step's wrangler
-// config. NOTES and AUTH_DB are local emulations, never the deployed resources.
+// Runs every test inside the Workers runtime (workerd), using this step's
+// cloudflare.config.ts. NOTES and AUTH_DB are local emulations, never the deployed resources.
 export default defineConfig(async () => {
-  // The same SQL files `wrangler d1 migrations apply` uses, read here in Node and
+  // The same SQL files `cf d1 migrations apply` uses, read here in Node and
   // handed to the tests, which apply them to the local test database.
-  const migrations = await readD1Migrations(path.join(__dirname, "migrations"));
+  const migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
 
   return {
     plugins: [
       cloudflareTest({
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: true,
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,

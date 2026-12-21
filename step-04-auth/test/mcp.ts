@@ -59,7 +59,12 @@ export type Fetcher = (request: Request) => Promise<Response>;
 export const BASE = "http://localhost:8787";
 
 /** This step's real Worker, with its real (local) NOTES and AUTH_DB bindings. */
-export const workerFetch: Fetcher = (request) => exports.default.fetch(request);
+// The generated types mark the default export optional, so check it before calling.
+export const workerFetch: Fetcher = (request) => {
+  const handler = exports.default;
+  if (!handler?.fetch) throw new Error("Worker default fetch export is unavailable in the test runtime.");
+  return handler.fetch(request);
+};
 
 /** The access token sent by default; test/setup.ts signs in a fresh user before each test. */
 let defaultToken: string | undefined;
