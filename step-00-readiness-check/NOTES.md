@@ -13,6 +13,7 @@ Verified on 2026-12-05 with the E: drive Node.js first on PATH for the session (
 | `npm --version` | 11.21.3 | OK |
 | `git --version` | 2.51.0.windows.2 | OK |
 | `npx wrangler --version` | 4.171.0 | OK |
+| `npx cf --version` (from a step folder) | 1.1.0, seen 2026-12-20 | OK: the bootcamp moved from Wrangler to the Cloudflare CLI |
 | HTTPS from Node.js | `fetch` to `api.github.com` returned 200, `application/json` | OK |
 
 Limitation: without that PATH line, `node` still resolves to the old system install `C:\Program Files\nodejs` (v24.14.1, below 24.22.1). Until that install is removed, I put the E: drive Node.js first in each terminal session, and Claude Code commands do the same.
