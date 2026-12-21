@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-07.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-07`, version `f6ad86f2-052a-493c-b6cc-612947840a2d`, deployed 2026-12-10)
+**Live MCP URL:** https://learn-mcp-step-07.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-07`, version `da9d626d-85ca-41b5-a372-b8264f10df30`, deployed 2026-12-21)
+
+Live smoke test, 2026-12-21: 19 of 19 checks pass. The demo-data, member, role-change and removal checks were not run this time. Invitations need a verified email, and no email provider is set up yet, so new members can't join a company on the live server (PENDING). Older results below were recorded on earlier versions.
 
 # Step 07 notes: Multi-tenant architecture
 

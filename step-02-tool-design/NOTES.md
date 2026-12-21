@@ -1,5 +1,7 @@
 **Live MCP URL:** https://learn-mcp-step-02.asfaqasim145.workers.dev/mcp
 
+Current deployment (2026-12-21): version `f226fcf4-0497-4a15-bcca-cd798b066824`, built with the Cloudflare CLI. Live check: `tools/list` returns the four notes tools. Older results below were recorded on earlier versions.
+
 # Step 02 Notes: Designing Good Tools
 
 ## Done when

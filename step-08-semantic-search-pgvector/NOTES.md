@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-08.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-08`, version `6d1ce269-8e9d-4df7-91c0-e0b720dcffc3`, deployed 2026-12-11)
+**Live MCP URL:** https://learn-mcp-step-08.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-08`, version `72bc0555-f4bf-43b4-92b4-adf9c15349c1`, deployed 2026-12-21)
+
+Live smoke test, 2026-12-21: 23 of 23 checks pass. The demo-data, member, role-change and removal checks were not run this time. Invitations need a verified email, and no email provider is set up yet, so new members can't join a company on the live server (PENDING). Older results below were recorded on earlier versions.
 
 # Step 08 notes: search by meaning with pgvector
 

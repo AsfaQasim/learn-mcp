@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-05.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-05`, version `ec86b113-88c8-4313-b880-45a32d384336`, deployed 2026-12-08)
+**Live MCP URL:** https://learn-mcp-step-05.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-05`, version `87e2b831-4261-4826-8983-175bcb213dd8`, deployed 2026-12-21)
+
+Live smoke test, 2026-12-21: 26 of 26 checks pass; the demo-data checks were not run this time. Older results below were recorded on earlier versions.
 
 # Step 05 notes: Relational databases and normal forms with Neon
 

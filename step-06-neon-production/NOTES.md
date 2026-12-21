@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-06.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-06`, version `d8add352-08f9-439e-b1a4-e147c3f89d2c`, deployed 2026-12-08)
+**Live MCP URL:** https://learn-mcp-step-06.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-06`, version `a3199fcd-83ed-4c72-8af2-d00a3e4c14cd`, deployed 2026-12-21)
+
+Live smoke test, 2026-12-21: 26 of 26 checks pass; the demo-data checks were not run this time. Older results below were recorded on earlier versions.
 
 # Step 06 notes: Production data access with Hyperdrive, row-level security and transactions
 
