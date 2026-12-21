@@ -1,10 +1,10 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-// Runs every test inside the Workers runtime (workerd), using this step's wrangler
-// config. The NOTES binding is a local KV emulation, never the deployed namespace.
+// Runs every test inside the Workers runtime (workerd), using cloudflare.config.ts.
+// The NOTES binding is a local KV emulation, never the deployed namespace.
 export default defineConfig({
-  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
+  plugins: [cloudflareTest({ config: true })],
   test: {
     // Empties local KV before each test.
     setupFiles: ["./test/setup.ts"],

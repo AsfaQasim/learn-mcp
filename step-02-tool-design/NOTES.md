@@ -30,7 +30,7 @@ Every tool has a `title`, a description in a sales rep's words, an output schema
 | `TOOL-DESIGN.md` | The bad vs good comparison |
 | `scripts/smoke-test.ts` | Raw JSON-RPC end-to-end check of a running server, local or live (`npm run smoke -- <url>`) |
 | `test/*.spec.ts` | 54 Vitest tests in the Workers runtime (see below) |
-| `wrangler.jsonc` | Worker name, `compatibility_date` 2026-12-06 (UTC), and the `NOTES` KV binding |
+| `cloudflare.config.ts`, `vite.config.ts` | Typed Worker name, UTC compatibility date, `NOTES` KV binding and Cloudflare Vite build |
 
 ### Key choices
 
@@ -39,7 +39,7 @@ Every tool has a `title`, a description in a sales rep's words, an output schema
 - **Summaries live in KV metadata.** Each key `note:<id>` stores the full note as JSON, and its metadata holds `{ account, category, createdAt, preview }`. `list_notes` builds a page from one `KV.list()` call, with no extra read per note.
 - **Newest first, through the ID.** KV lists keys in byte order. The ID begins with `9999999999999 − Date.now()`, padded to 13 digits, so newer notes sort first. Twelve random hex digits (48 bits from `crypto.getRandomValues`) follow, so two notes saved in the same millisecond by different copies don't collide (a test makes 1,000 IDs in one millisecond: all unique). The caller can never choose the ID.
 - **Stored data is checked again on the way out.** `get_note` re-validates what it reads from KV, so a damaged value gives a clear error, not a crash, and `list_notes` leaves out keys it didn't write.
-- **Same pinned versions as step 01:** `agents` 0.35.0, `@modelcontextprotocol/server` 2.4.0, `zod` 4.6.7, TypeScript 7.0.2, Wrangler 4.171.0, Vitest 5.1.2, `@cloudflare/vitest-plugin` 1.10.3. Installed with `npm ci` from the copied lockfile, so nothing was upgraded.
+- **Pinned versions:** `agents` 0.35.0, `@modelcontextprotocol/server` 2.4.0, `zod` 4.6.7, TypeScript 7.0.2, `cf` 1.1.0, Cloudflare Vite plugin 2.0.3, Vitest 5.1.2 and `@cloudflare/vitest-plugin` 1.10.3. The 2026-12-17 migration updated this step's lockfile.
 
 ## Errors
 
@@ -73,13 +73,13 @@ From `step-02-tool-design/`, with Node 24 (`E:\tools\node-v24.23.0-win-x64` on t
 
 ```bash
 npm ci                 # exact versions from the lockfile
-npm run typecheck      # wrangler types && tsc && tsc -p test
+npm run typecheck      # cf workers types && tsc && tsc -p test
 npm test               # 54 tests in the Workers runtime, local KV
-npm run dev            # http://127.0.0.1:8787/mcp, local KV in .wrangler/state
-npm run smoke -- http://127.0.0.1:8787/mcp
+npm run dev            # use the printed local URL plus /mcp; cf/Vite uses local KV
+npm run smoke -- <printed-local-url>/mcp
 ```
 
-MCP Inspector CLI (from a Bash shell; PowerShell's `npx` shim drops the `--method` flags):
+MCP Inspector CLI (use `npx.cmd` in PowerShell if its `npx` shim drops flags):
 
 ```bash
 npx @modelcontextprotocol/inspector@2.17.0 --cli <url> --method tools/list
@@ -88,6 +88,10 @@ npx @modelcontextprotocol/inspector@2.17.0 --cli <url> --method tools/call --too
 ```
 
 ## Test results
+
+### Current local cf migration (2026-12-17)
+
+`cf migrate --dry-run` previewed Step 02 in a clean isolated worktree. `cf migrate` generated the typed config, then reported that its automatic package install was blocked by the sandbox. I installed the pinned cf/Vite dependencies separately and completed the Vite conversion. The current code passed `npm run typecheck`, `npm run build`, and Workers Vitest **54/54** (five files); logs are in `../.coordinator/test-logs/step02-cf-*.log`. The current build has not been deployed. The live results below are historical evidence for the earlier Wrangler build.
 
 ### Automated (Vitest 5.1.2 in workerd, local KV emptied before each test), 2026-12-06
 
