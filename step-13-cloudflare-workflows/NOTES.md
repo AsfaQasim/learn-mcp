@@ -12,6 +12,23 @@ Status: deployed 2026-12-13, version `4234c638-a6cb-4d5b-86cd-6552a4d5f2f1`, liv
 - **`approve_report`** (admins only): sends the approval event to the run.
 - Migration `0011_sales_reports.sql`: one row per report, under forced row-level security.
 
+## How to run it
+
+```bash
+cd step-13-cloudflare-workflows
+npm install
+# .dev.vars (from .dev.vars.example) and .env.neon (from .env.neon.example), both git-ignored
+npm run neon:migrate -- dev        # migrations on the development branch
+npm run neon:connector -- dev      # a password for the role the Worker uses
+npm run typecheck
+npm test                           # makes its own database on the development branch and drops it
+npm run eval:retrieval             # the retrieval question set with the test embedder
+npm run db:migrate:local           # the local sign-in database
+npm run dev                        # the Worker on this computer, at /mcp
+```
+
+Production, only with approval: `npm run neon:migrate -- prod --confirm-production` first, then `npm run deploy`, then `npm run smoke -- <url>`.
+
 ## The steps, and why each one is safe to repeat
 
 Cloudflare saves each step's result, so a restart continues from the last saved step. A step can still run twice (it worked, but the Worker stopped before the result was saved).
@@ -43,6 +60,21 @@ The run carries the step 07 tenant envelope. Right before it saves, it reads the
 - Worker `learn-mcp-step-13`, D1 `learn-mcp-step-13-auth`, KV `learn-mcp-step-13-cache`, queues `learn-mcp-step-13-order-imports` and `learn-mcp-step-13-order-imports-dlq`, Workflow `learn-mcp-step-13-generate-sales-report`.
 - Neon branch `step-13` (from `step-12`) and two Hyperdrive configs, caching off: `learn-mcp-step-13-db` and `learn-mcp-step-13-enterprise-db`.
 
+## Fixed after the first deploy (2026-12-15)
+
+A later review found two bugs.
+
+**One draft, one order.** Two `submit_draft` calls at the same moment, or a retry after the database saved the order but its answer was lost, could record the same draft as two orders.
+
+- Each draft now has an ID made by the server. The order and a receipt (`draft_submissions`, migration 0015) are saved in one transaction, under the company's order lock. A repeated submit finds the receipt, names the order that already exists and saves nothing.
+- The user's Durable Object lets one call at a time submit a draft, and blocks edits meanwhile. If that call never finishes, a retry can take over after 30 seconds. An older call that wakes up later finds that it lost its turn, and stops.
+- When nobody can know whether an order was saved, the tool says so. It never says "nothing was saved" unless the database showed that.
+- The migration number skips ahead because steps 12 to 16 already use the numbers in between.
+
+**No pointless retries, and no wrong "refused".** The Workflow threw `NonRetryableError` inside the database transaction helper, which wrapped it, so a hopeless step was tried again. It is now thrown outside. The roles are checked inside the transaction, with the report's row locked, and only while the report still waits: a publish step that runs again after its work was saved finds the report published, even if the approver lost the admin role since.
+
+Tests: TESTS_LINE
+
 ## Tests added or changed
 
 - `test/reports.spec.ts` (new): the totals worked out by hand, identical for pages of 1, 2 and 500 orders; start, approve and publish through the tools; a step that fails twice and is retried; a step that runs out of tries; an approval that never comes; the approver **demoted**, and **removed**, between approval and publish; the starter removed while the report is built.
@@ -55,7 +87,7 @@ Live (`scripts/smoke-test.ts`, real sign-in, real Workflow): 71 of 71. The repor
 
 ## How to watch a run, and how retries are tested
 
-`npx cf workflows instances list` shows the runs of `learn-mcp-step-13-generate-sales-report`, and `npx cf workflows instances get` shows one run step by step, with each attempt. A retry cannot be forced on the live server without breaking its database, so the tests do it: `mockStepError` makes `read orders page 1` and `save report` fail twice, and the run must still publish the right totals.
+`npx cf workflows instances list --workflow-name learn-mcp-step-13-generate-sales-report` shows the runs, and `npx cf workflows instances get` with the same `--workflow-name` shows one run step by step, with each attempt. A retry cannot be forced on the live server without breaking its database, so the tests do it: `mockStepError` makes `read orders page 1` and `save report` fail twice, and the run must still publish the right totals.
 
 ## Prompts for the client checks (after deploy)
 

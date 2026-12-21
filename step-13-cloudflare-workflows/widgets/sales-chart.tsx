@@ -78,6 +78,35 @@ function Bars({ rows }: { rows: SummaryRow[] }) {
   );
 }
 
+/** The same numbers as a table, for screen readers: the bars alone carry no readable values. */
+function DataTable({ rows, groupBy }: { rows: SummaryRow[]; groupBy: Grouping }) {
+  return (
+    <div className="sr-only">
+      <table>
+        <caption>{`Sales by ${groupBy}`}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{groupBy}</th>
+            <th scope="col">Revenue</th>
+            <th scope="col">Orders</th>
+            <th scope="col">Units</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key}>
+              <th scope="row">{r.label}</th>
+              <td>{formatPKR(r.revenue)}</td>
+              <td>{formatNumber(r.orders)}</td>
+              <td>{formatNumber(r.units)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function SalesChart() {
   const { app, isConnected, connectError, data, input, problem, accept, setProblem } = useToolData("SalesChart", parseSummary);
   const [loading, setLoading] = useState<Grouping | null>(null);
@@ -125,6 +154,7 @@ export function SalesChart() {
       ) : (
         <div className="chart">
           <Bars rows={data.rows} />
+          <DataTable rows={data.rows} groupBy={data.groupBy} />
           {data.groups > data.rows.length ? <p className="muted">Showing {data.rows.length} of {data.groups} groups.</p> : null}
         </div>
       )}

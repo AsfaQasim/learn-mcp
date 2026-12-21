@@ -4,6 +4,7 @@ import { APIError, betterAuth, type BetterAuthOptions } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
 import { adminAc, memberAc } from "better-auth/plugins/organization/access";
 import { createCimdFetch } from "./cimd-fetch";
+import { EmailNotConfigured, type SendEmail, verificationEmail } from "./email";
 
 /**
  * Better Auth: the one authorization server for this MCP server.
@@ -38,6 +39,8 @@ export interface AuthConfig {
   database: NonNullable<BetterAuthOptions["database"]>;
   /** Injectable for tests; production uses the Worker's fetch. */
   cimdFetch?: typeof fetch;
+  /** Sends the verification email (src/email.ts). Absent in the schema CLI, where nothing is sent. */
+  sendEmail?: SendEmail;
 }
 
 /**
@@ -159,11 +162,30 @@ export function createAuth(config: AuthConfig) {
     // live in each isolate's memory: a brake on password guessing, not a hard
     // global limit (see NOTES.md). On Cloudflare the client's address is in
     // cf-connecting-ip, which the client cannot forge.
-    rateLimit: { enabled: true },
+    // Asking for a verification email is limited too: each one costs the free email quota.
+    rateLimit: { enabled: true, customRules: { "/send-verification-email": { window: 60, max: 3 } } },
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
-    // Synthetic test accounts sign up with email and password. No email is sent,
-    // so addresses are not verified (a known limitation, see NOTES.md).
+    // Accounts sign up with email and password, and can sign in before verifying their address:
+    // connecting Claude or ChatGPT works as before. A verified address is needed only to accept
+    // or decline an invitation to a company (requireEmailVerificationOnInvitation below).
     emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128, autoSignIn: true },
+    // The only way an address becomes verified: its owner opens Better Auth's signed, expiring
+    // link, sent by the configured email service (src/email.ts). Nothing marks it verified otherwise.
+    emailVerification: {
+      sendOnSignUp: false,
+      autoSignInAfterVerification: true,
+      expiresIn: 3600,
+      sendVerificationEmail: async ({ user, url }) => {
+        try {
+          if (!config.sendEmail) throw new EmailNotConfigured("no email sender in this context");
+          await config.sendEmail(verificationEmail(user.email, url));
+        } catch (error) {
+          // A clear, recoverable message for the page; never the address or the link in a log.
+          const message = error instanceof EmailNotConfigured ? error.message : "The verification email could not be sent. Try again in a minute.";
+          throw new APIError("SERVICE_UNAVAILABLE", { message });
+        }
+      },
+    },
     // The jwt() plugin's /token route hands out session JWTs signed with the
     // same key as access tokens; MCP access tokens must come only from OAuth.
     disabledPaths: ["/token"],
@@ -210,6 +232,9 @@ export function createAuth(config: AuthConfig) {
         disableOrganizationDeletion: true,
         // Only admin and member exist, so nobody can be made "owner".
         roles: { admin: adminAc, member: memberAc },
+        // The server's own email check (README): an invitation is accepted, declined or opened
+        // only by a signed-in user whose VERIFIED email matches the invited address.
+        requireEmailVerificationOnInvitation: true,
       }),
       mcp({
         resource,
