@@ -34,7 +34,9 @@ export async function rpc(
   };
   if (typeof params.name === "string") headers["Mcp-Name"] = params.name;
 
-  const response = await exports.default.fetch("http://localhost/mcp", {
+  const worker = exports.default;
+  if (!worker?.fetch) throw new Error("Worker default fetch export is unavailable in the test runtime.");
+  const response = await worker.fetch("http://localhost/mcp", {
     method: "POST",
     headers,
     body: JSON.stringify({

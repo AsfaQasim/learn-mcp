@@ -23,7 +23,7 @@ Both tools are marked read-only (`readOnlyHint: true`, `destructiveHint: false`,
 | --- | --- |
 | `src/index.ts` | Worker entry point. Creates the `createMcpHandler` handler once at module level and calls it from `fetch` |
 | `src/server.ts` | `createServer()`, the factory that builds a fresh `McpServer` and registers both tools on every request |
-| `wrangler.jsonc` | Worker name, entry point and `compatibility_date` (2026-12-05, UTC; no `nodejs_compat` flag) |
+| `cloudflare.config.ts`, `vite.config.ts` | Typed Worker name, entry point and UTC compatibility date; Cloudflare Vite build |
 | `tsconfig.json`, `test/tsconfig.json` | Strict TypeScript 7, type-check only (`noEmit`), `moduleResolution: "bundler"`, `isolatedModules` |
 | `vitest.config.ts` | Runs the tests inside the Workers runtime with `@cloudflare/vitest-plugin` |
 | `test/mcp.ts` | Test helper that sends raw stateless JSON-RPC requests to `/mcp` |
@@ -43,20 +43,20 @@ All commands run from `step-01-hello-world/`, with Node 24.22.1 or later (I used
 
 ```powershell
 npm install          # install the pinned dependencies
-npm run typecheck    # wrangler types && tsc && tsc -p test
+npm run typecheck    # cf workers types && tsc && tsc -p test
 npm test             # Vitest in the Workers runtime
-npm run dev          # local server at http://127.0.0.1:8787/mcp
-npm run deploy       # wrangler deploy (needs `npx wrangler login` first)
+npm run dev          # Vite prints the local URL (5173 in the latest run); append /mcp
+npm run deploy       # cf deploy; only after explicit production approval
 ```
 
 ### Testing both tools by hand
 
-- **MCP Inspector (web UI):** with `npm run dev` running, start `npx @modelcontextprotocol/inspector@2.17.0`, choose Streamable HTTP and `http://127.0.0.1:8787/mcp` (or the live URL), connect, list the tools, then call `greet` with a name and `get_time` with and without `Asia/Karachi`.
+- **MCP Inspector (web UI):** with `npm run dev` running, start `npx @modelcontextprotocol/inspector`, choose Streamable HTTP and the printed local URL plus `/mcp` (for example `http://localhost:5173/mcp`), connect, list the tools, then call `greet` with a name and `get_time` with and without `Asia/Karachi`.
 - **MCP Inspector (CLI), from a Bash shell:**
   ```bash
-  npx @modelcontextprotocol/inspector@2.17.0 --cli <url> --method tools/list
-  npx @modelcontextprotocol/inspector@2.17.0 --cli <url> --method tools/call --tool-name greet --tool-arg name=Asfa
-  npx @modelcontextprotocol/inspector@2.17.0 --cli <url> --method tools/call --tool-name get_time --tool-arg timezone=Asia/Karachi
+  npx @modelcontextprotocol/inspector --cli <url> --method tools/list
+  npx @modelcontextprotocol/inspector --cli <url> --method tools/call --tool-name greet --tool-arg name=Asfa
+  npx @modelcontextprotocol/inspector --cli <url> --method tools/call --tool-name get_time --tool-arg timezone=Asia/Karachi
   ```
 - **Raw JSON-RPC with curl** (a stateless 2026-07-28 request, with no session and no `initialize`):
   ```bash
@@ -69,6 +69,17 @@ npm run deploy       # wrangler deploy (needs `npx wrangler login` first)
 ## Verification results
 
 All results below come from real runs. Nothing is estimated.
+
+### Current local cf scaffold (2026-12-17)
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | Passed: `cf workers types`, Worker TypeScript and test TypeScript; saved in `../.coordinator/test-logs/step01-cf-typecheck-rerun.log` |
+| `npm run build` | Passed: Cloudflare Vite build completed; `../.coordinator/test-logs/step01-cf-build.log` |
+| `npm test` | Passed: 2 files, 14/14 tests in the Workers runtime; `../.coordinator/test-logs/step01-cf-tests.log` |
+| Local MCP Inspector | `tools/list` returned `greet` and `get_time`; both calls returned structured results through `cf dev` at `localhost:5173/mcp`; `../.coordinator/test-logs/step01-inspector-*.log` |
+
+This cf build has not been deployed. The live results below describe the earlier Wrangler deployment and remain historical.
 
 ### Local (2026-12-05)
 

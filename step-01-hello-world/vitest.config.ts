@@ -1,9 +1,9 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-// Runs every test inside the Workers runtime (workerd), using this step's wrangler config.
+// Runs every test inside the Workers runtime (workerd), using cloudflare.config.ts.
 export default defineConfig({
-  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
+  plugins: [cloudflareTest({ config: true })],
   test: {
     // One test file at a time: each file starts its own workerd runtime, and two
     // at once crashed on a machine that was low on memory. With two files, it
