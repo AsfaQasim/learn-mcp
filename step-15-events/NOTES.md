@@ -2,7 +2,7 @@ Live URL: https://learn-mcp-step-15.asfaqasim-mcp2.workers.dev/mcp
 
 # Step 15 notes: business events
 
-Status: deployed 2026-12-13, version `bd7593ad-0ff5-4c8f-9491-27bccb2b6135`, live smoke test 87 of 87. Client checks and the learner sections are pending.
+Status (21 December 2026): redeployed with migration 0015, version `dc585e7c-d0cd-498a-b348-629467f8e62f`. Live smoke test: 33 of 33 checks pass; the demo-data and invited-member checks were not run this time (invitations need the email service, which is not set up yet). Client checks and the learner sections are pending.
 
 ## What this step adds
 

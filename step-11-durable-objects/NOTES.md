@@ -2,7 +2,7 @@ Live URL: https://learn-mcp-step-11.asfaqasim-mcp2.workers.dev/mcp
 
 # Step 11 notes: per-user state with Durable Objects
 
-Status: deployed 2026-12-12, version `5bd3e7a8-fb00-47b7-9044-f70c84a85a20`, live smoke test 60/60. Client checks and the learner sections are pending (see the end).
+Status (21 December 2026): redeployed with migration 0015, version `a62f44ea-0015-4291-8903-21d244fdb5bf`. Live smoke test: 33 of 33 checks pass; the demo-data and invited-member checks were not run this time (invitations need the email service, which is not set up yet). Client checks and the learner sections are pending.
 
 ## What this step adds
 

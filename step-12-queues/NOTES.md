@@ -2,7 +2,7 @@ Live URL: https://learn-mcp-step-12.asfaqasim-mcp2.workers.dev/mcp
 
 # Step 12 notes: background work with Queues
 
-Status: deployed 2026-12-13, version `bb92409f-ca21-4b1b-92b5-67ffaff5de0a`, live smoke test 65/65. Client checks and the learner sections are pending (see the end).
+Status (21 December 2026): redeployed with migration 0015, version `3109ef7c-ca9c-44a1-ad5b-7ff39b770b45`. Live smoke test: 33 of 33 checks pass; the demo-data and invited-member checks were not run this time (invitations need the email service, which is not set up yet). Client checks and the learner sections are pending.
 
 ## What this step adds
 

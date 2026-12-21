@@ -2,7 +2,7 @@ Live URL: PENDING (not deployed yet).
 
 # Step 18 notes: deploy and test
 
-Status: built, not deployed. The code passes the typecheck and the architecture check. The full test suite has not run on this step yet, and neither the pipeline nor the cross-client test plan has been run.
+Status (21 December 2026): built and tested, **not deployed**. The typecheck, the architecture check and every test file pass, on this PC and in CI on GitHub (commit c3f276a). The deploy jobs of the pipeline and the cross-client test plan have not run, because staging and production need Hyperdrive configs that the account has no room for.
 
 ## What this step adds
 

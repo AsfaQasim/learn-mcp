@@ -2,7 +2,7 @@ Live URL: PENDING (not deployed yet).
 
 # Step 19 notes: an intent-driven sales dashboard
 
-Status: built, not deployed. The typecheck and the architecture check pass. The tests are written and have not run on this step yet, and the 20 prompts have not been tried in a client yet.
+Status (21 December 2026): built and tested, **not deployed**. The typecheck, the architecture check and every test file pass, on this PC and in CI on GitHub (commit c3f276a). The 20 prompts have not been tried in a client yet.
 
 ## What this step adds
 

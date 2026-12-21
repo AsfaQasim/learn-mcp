@@ -2,7 +2,7 @@ Live URL: PENDING (not deployed yet). It will be https://learn-mcp-step-16.asfaq
 
 # Step 16 notes: security hardening
 
-Status: the code is written and typechecks. It is **not tested and not deployed yet**: it still needs its own Neon branch and Cloudflare resources.
+Status (21 December 2026): the typecheck and every test file pass in CI on GitHub (commit c3f276a). It is **not deployed yet**: it still needs its own Neon branch and Cloudflare resources, and the second Cloudflare account has no Hyperdrive room left. Client checks and the learner sections are pending.
 
 [SECURITY.md](SECURITY.md) has the threat model, each fix, the test that proves it, how to replace each secret, and what is still open. These notes say what changed and how to check it.
 
@@ -88,7 +88,7 @@ Still to be created: a Neon branch `step-16` from `step-15`, a D1 database, a KV
 - `test/tenancy/cross-tenant.spec.ts`: a second company in the same shared tables. `test/tenancy/events-isolation.spec.ts`: a subscriber who loses the admin role while an event is on its way.
 - The shared test helper now says yes to a confirmation, so the older tests still check what their tools do.
 
-Results: not run yet. Only the typecheck has passed, so treat the claims on this page as untested.
+Results: every test file passes in CI on GitHub (commit c3f276a). Nothing on this page has been checked on a live server yet.
 
 ## Test plan for Claude and ChatGPT (after deploy)
 

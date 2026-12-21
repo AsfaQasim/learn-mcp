@@ -2,7 +2,7 @@ Live URL: https://learn-mcp-step-13.asfaqasim-mcp2.workers.dev/mcp
 
 # Step 13 notes: durable jobs with Cloudflare Workflows
 
-Status: deployed 2026-12-13, version `4234c638-a6cb-4d5b-86cd-6552a4d5f2f1`, live smoke test 71/71. Client checks and the learner sections are pending.
+Status (21 December 2026): redeployed with migration 0015, version `3d91d23d-e342-4af1-909a-413b9df75109`. Live smoke test: 33 of 33 checks pass; the demo-data and invited-member checks were not run this time (invitations need the email service, which is not set up yet). Client checks and the learner sections are pending.
 
 ## What this step adds
 
