@@ -3,5 +3,10 @@
     "foundInTop3": 7,
     "correctAbstentions": 2,
     "threshold": 0.2
+  },
+  "real": {
+    "foundInTop3": 10,
+    "correctAbstentions": 2,
+    "threshold": 0.5
   }
 }

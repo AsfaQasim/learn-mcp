@@ -5,14 +5,16 @@
  *   HYPERDRIVE             learn-mcp-step-08-db             -> database stockroom (shared tier)
  *   HYPERDRIVE_ENTERPRISE  learn-mcp-step-08-enterprise-db  -> database stockroom_enterprise
  *
- *   npm run hyperdrive:create -- --confirm-production              # once; prints both IDs for wrangler.jsonc
+ *   npm run hyperdrive:create -- --confirm-production              # once; prints both IDs for cloudflare.config.ts
  *   npm run hyperdrive:update -- <BINDING> <id> --confirm-production  # after rotating the connector password
+ *
+ * YOU run this in your own terminal, not your coding agent: the request holds a database password.
  *
  * Why caching is off: Hyperdrive's cache keys on the query text, and it cannot see the
  * company set inside the transaction (book lessons 19.9 and 19.10).
  *
- * The connection string is read from .env.neon and handed to wrangler; wrangler's output is
- * filtered here so that only IDs, names and status lines are printed.
+ * The password is read from .env.neon and handed straight to cf (no shell in between); cf's
+ * output is filtered here so that only IDs, names and errors are printed.
  */
 import { spawnSync } from "node:child_process";
 import { connectorUrl, DEDICATED_DATABASES, guardProduction, hostOf, parseTarget, SHARED_DATABASE, withDatabase } from "./lib/neon-env.ts";
@@ -26,19 +28,31 @@ const args = process.argv.slice(2);
 const mode = args[0];
 if (mode !== "create" && mode !== "update") throw new Error("Usage: hyperdrive.ts create | update <BINDING> <id>  --confirm-production");
 guardProduction("prod", parseTarget(["prod", ...args]).confirmed);
-const connector = connectorUrl("prod");
-if (new URL(connector).hostname.includes("-pooler")) throw new Error("Hyperdrive needs the DIRECT host, not Neon's pooler.");
+const connector = new URL(connectorUrl("prod"));
+if (connector.hostname.includes("-pooler")) throw new Error("Hyperdrive needs the DIRECT host, not Neon's pooler.");
+const password = decodeURIComponent(connector.password);
 
-function wrangler(wranglerArgs: string[], url: string): number {
-  // On Windows the arguments go through cmd.exe, where "&" would split the command.
-  const cs = process.platform === "win32" ? `"--connection-string=${url}"` : `--connection-string=${url}`;
-  const result = spawnSync("npx", ["wrangler", "hyperdrive", ...wranglerArgs, cs, "--caching-disabled"], {
+function cf(cfArgs: string[], config: { name: string; database: string }): number {
+  const body = {
+    name: config.name,
+    origin: {
+      scheme: "postgresql",
+      host: connector.hostname,
+      port: Number(connector.port || 5432),
+      database: config.database,
+      user: decodeURIComponent(connector.username),
+      password,
+    },
+    caching: { disabled: true },
+  };
+  // cf is started through Node directly, so no shell can split or log the request.
+  const result = spawnSync(process.execPath, ["node_modules/cf/bin/cf", "hyperdrive", ...cfArgs, "--body", JSON.stringify(body)], {
     encoding: "utf8",
-    shell: process.platform === "win32",
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  for (const line of `${result.stdout}\n${result.stderr}`.split(/\r?\n/)) {
-    const safe = line.replace(/postgres(ql)?:\/\/\S+/gi, "[redacted]");
-    if (/"id"|"name"|"binding"|Created|Updated|✅|ERROR|error/i.test(safe) && !/password/i.test(safe)) console.log(safe.trim());
+  const output = `${result.stdout}\n${result.stderr}`.replaceAll(password, "[redacted]").replace(/postgres(ql)?:\/\/\S+/gi, "[redacted]");
+  for (const line of output.split(/\r?\n/)) {
+    if (result.status !== 0 || /^\s*"(id|name|disabled)"/.test(line)) console.log(line.trim());
   }
   return result.status ?? 1;
 }
@@ -46,15 +60,14 @@ function wrangler(wranglerArgs: string[], url: string): number {
 let status = 0;
 if (mode === "create") {
   for (const [binding, config] of Object.entries(CONFIGS)) {
-    const url = withDatabase(connector, config.database);
-    console.log(`\n${binding}: ${config.name} -> ${hostOf(url)}/${config.database} as the connector role, caching disabled`);
-    status ||= wrangler(["create", config.name], url);
+    console.log(`\n${binding}: ${config.name} -> ${hostOf(withDatabase(connector.toString(), config.database))}/${config.database} as the connector role, caching disabled`);
+    status ||= cf(["create"], config);
   }
 } else {
   const binding = args[1] ?? "";
   const id = args[2] ?? "";
   const config = CONFIGS[binding];
   if (!config || !/^[0-9a-f]{32}$/.test(id)) throw new Error(`Usage: update <${Object.keys(CONFIGS).join("|")}> <id>`);
-  status = wrangler(["update", id], withDatabase(connector, config.database));
+  status = cf(["edit", id], config);
 }
 process.exit(status);

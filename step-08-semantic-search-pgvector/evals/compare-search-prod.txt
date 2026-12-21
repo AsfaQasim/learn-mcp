@@ -1,0 +1,22 @@
+
+
+
+What is SKU-007?   (want: SKU-007)
+  by words:   SKU-007 Chakki Atta 10kg (0.061); SKU-001 Banaspati Ghee 1kg (0.030); SKU-002 Basmati Rice 5kg (0.030)
+  by meaning: SKU-022 Shampoo 400ml (0.276, below threshold); SKU-013 Hand Wash 500ml (0.254, below threshold); SKU-017 Pink Salt 800g (0.253, below threshold)
+
+How much does SKU-012 cost?   (want: SKU-012)
+  by words:   SKU-012 Green Tea 30 bags (0.030); SKU-001 Banaspati Ghee 1kg (0.015); SKU-002 Basmati Rice 5kg (0.015)
+  by meaning: SKU-022 Shampoo 400ml (0.330, below threshold); SKU-009 Cooking Oil 1L (0.318, below threshold); SKU-017 Pink Salt 800g (0.316, below threshold)
+
+Do we still sell SKU-020?   (want: SKU-020)
+  by words:   SKU-020 Salted Crisps 70g x12 (0.030); SKU-001 Banaspati Ghee 1kg (0.015); SKU-002 Basmati Rice 5kg (0.015)
+  by meaning: SKU-022 Shampoo 400ml (0.316, below threshold); SKU-004 Black Tea 950g (0.306, below threshold); SKU-009 Cooking Oil 1L (0.289, below threshold)
+
+something to clean greasy pans   (want: Dishwashing Liquid 1L)
+  by words:   SKU-010 Dish Soap Bar x6 (0.015); SKU-022 Shampoo 400ml (0.015)
+  by meaning: SKU-010 Dish Soap Bar x6 (0.651); SKU-025 Dishwashing Liquid 1L (0.596); SKU-014 Laundry Powder 2kg (0.540)
+
+a drink for after meals   (want: any tea)
+  by words:   SKU-012 Green Tea 30 bags (0.061); SKU-015 Mango Juice 1L (0.030); SKU-016 Mineral Water 1.5L x6 (0.030)
+  by meaning: SKU-012 Green Tea 30 bags (0.612); SKU-015 Mango Juice 1L (0.525); SKU-018 Red Lentils 1kg (0.500)

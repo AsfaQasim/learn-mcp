@@ -1,0 +1,76 @@
+# npm run neon:explain -- prod --org <company with 17 passages> --confirm-production, 2026-12-18 (read-only transaction, rolled back)
+# The 1,024-number test vector is shortened to <test vector> here.
+
+
+Company <company> on prod (<neon host>): 17 passages.
+
+-- as the planner chooses
+Limit  (cost=22.75..22.76 rows=3 width=120) (actual time=14.555..14.558 rows=3.00 loops=1)
+  Buffers: shared hit=93 read=17 dirtied=1
+  ->  Sort  (cost=22.75..22.76 rows=3 width=120) (actual time=14.553..14.556 rows=3.00 loops=1)
+        Sort Key: ((p.embedding <=> '<test vector>'::vector))
+        Sort Method: top-N heapsort  Memory: 26kB
+        Buffers: shared hit=93 read=17 dirtied=1
+        ->  Nested Loop  (cost=8.34..22.72 rows=3 width=120) (actual time=4.696..14.521 rows=17.00 loops=1)
+              Join Filter: (p.document_id = d.document_id)
+              Rows Removed by Join Filter: 30
+              Buffers: shared hit=90 read=17 dirtied=1
+              ->  Bitmap Heap Scan on policy_passages p  (cost=4.17..11.28 rows=3 width=132) (actual time=0.016..0.024 rows=17.00 loops=1)
+                    Recheck Cond: (org_id = '<company>'::text)
+                    Heap Blocks: exact=1
+                    Buffers: shared hit=2
+                    ->  Bitmap Index Scan on policy_passages_pkey  (cost=0.00..4.17 rows=3 width=0) (actual time=0.005..0.006 rows=17.00 loops=1)
+                          Index Cond: (org_id = '<company>'::text)
+                          Index Searches: 1
+                          Buffers: shared hit=1
+              ->  Materialize  (cost=4.17..11.30 rows=3 width=100) (actual time=0.121..0.121 rows=2.76 loops=17)
+                    Storage: Memory  Maximum Storage: 17kB
+                    Buffers: shared read=2 dirtied=1
+                    ->  Bitmap Heap Scan on policy_documents d  (cost=4.17..11.28 rows=3 width=100) (actual time=2.045..2.048 rows=4.00 loops=1)
+                          Recheck Cond: (org_id = '<company>'::text)
+                          Heap Blocks: exact=1
+                          Buffers: shared read=2 dirtied=1
+                          ->  Bitmap Index Scan on policy_documents_pkey  (cost=0.00..4.17 rows=3 width=0) (actual time=0.893..0.893 rows=4.00 loops=1)
+                                Index Cond: (org_id = '<company>'::text)
+                                Index Searches: 1
+                                Buffers: shared read=1
+Planning:
+  Buffers: shared hit=157 read=5 dirtied=1
+Planning Time: 5.320 ms
+Execution Time: 14.655 ms
+
+-- with sequential scans discouraged (enable_seqscan = off)
+Limit  (cost=22.75..22.76 rows=3 width=120) (actual time=0.151..0.152 rows=3.00 loops=1)
+  Buffers: shared hit=84
+  ->  Sort  (cost=22.75..22.76 rows=3 width=120) (actual time=0.150..0.151 rows=3.00 loops=1)
+        Sort Key: ((p.embedding <=> '<test vector>'::vector))
+        Sort Method: top-N heapsort  Memory: 26kB
+        Buffers: shared hit=84
+        ->  Nested Loop  (cost=8.34..22.72 rows=3 width=120) (actual time=0.051..0.142 rows=17.00 loops=1)
+              Join Filter: (p.document_id = d.document_id)
+              Rows Removed by Join Filter: 30
+              Buffers: shared hit=84
+              ->  Bitmap Heap Scan on policy_passages p  (cost=4.17..11.28 rows=3 width=132) (actual time=0.020..0.021 rows=17.00 loops=1)
+                    Recheck Cond: (org_id = '<company>'::text)
+                    Heap Blocks: exact=1
+                    Buffers: shared hit=2
+                    ->  Bitmap Index Scan on policy_passages_pkey  (cost=0.00..4.17 rows=3 width=0) (actual time=0.012..0.012 rows=17.00 loops=1)
+                          Index Cond: (org_id = '<company>'::text)
+                          Index Searches: 1
+                          Buffers: shared hit=1
+              ->  Materialize  (cost=4.17..11.30 rows=3 width=100) (actual time=0.001..0.001 rows=2.76 loops=17)
+                    Storage: Memory  Maximum Storage: 17kB
+                    Buffers: shared hit=2
+                    ->  Bitmap Heap Scan on policy_documents d  (cost=4.17..11.28 rows=3 width=100) (actual time=0.007..0.008 rows=4.00 loops=1)
+                          Recheck Cond: (org_id = '<company>'::text)
+                          Heap Blocks: exact=1
+                          Buffers: shared hit=2
+                          ->  Bitmap Index Scan on policy_documents_pkey  (cost=0.00..4.17 rows=3 width=0) (actual time=0.002..0.002 rows=4.00 loops=1)
+                                Index Cond: (org_id = '<company>'::text)
+                                Index Searches: 1
+                                Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.142 ms
+Execution Time: 0.187 ms
+

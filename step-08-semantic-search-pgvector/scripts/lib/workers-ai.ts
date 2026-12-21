@@ -5,7 +5,7 @@ import { checkVectors, EMBEDDING_MODEL, EmbeddingError, THRESHOLDS, type Embedde
  * (`npm run embed`, `npm run eval:retrieval -- --real`). The Worker itself uses the AI binding.
  *
  * The token and account ID come from the git-ignored .env.ai (template: .env.ai.example).
- * They are named WORKERS_AI_*, not CLOUDFLARE_API_TOKEN, because Wrangler would pick up a
+ * They are named WORKERS_AI_*, not CLOUDFLARE_API_TOKEN, because the Cloudflare CLI would pick up a
  * CLOUDFLARE_API_TOKEN for deploys too, and this token should only be able to run Workers AI.
  * Neither value is ever printed.
  */

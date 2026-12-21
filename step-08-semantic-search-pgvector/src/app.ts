@@ -1,6 +1,7 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "agents/mcp/server";
 import { adapterOf, AUTH_BASE_PATH, createAuth, mcpResourceFor, type Auth } from "./auth";
+import { emailSender, type EmailBindings } from "./email";
 import { embedderFor } from "./embed";
 import { currentIdentity, resolveIdentity, runAs, type IdentityResult } from "./identity";
 import { renderPage, type PageName } from "./pages";
@@ -83,6 +84,12 @@ export function createApp(env: Env, options: AppOptions = {}) {
       secret: env.BETTER_AUTH_SECRET,
       database: env.AUTH_DB,
       cimdFetch: options.cimdFetch,
+      // The email setup is read here, because only app.ts reads secrets (src/email.ts). Built per
+      // email, so a missing setup fails only the "send me the link" request.
+      sendEmail: async (message) => {
+        const mail: EmailBindings = env;
+        return emailSender({ baseUrl, provider: mail.EMAIL_PROVIDER, from: mail.EMAIL_FROM, brevoApiKey: mail.BREVO_API_KEY, binding: mail.EMAIL, outbox: env.TENANT_CACHE })(message);
+      },
     });
 
   // One stateless MCP handler for everyone, created once. Step 04 kept one

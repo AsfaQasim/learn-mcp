@@ -29,9 +29,9 @@ Status: deployed and verified live on 2026-12-11 (smoke test 45/45, real bge-m3)
 | Embedder | Threshold | Found in top three | Correct abstentions | Evidence |
 | --- | --- | --- | --- | --- |
 | test (word hashing, CI) | 0.20 | 7/10 | 2/2 | `npm run eval:retrieval`, run locally on 2026-12-08 |
-| bge-m3 (real) | 0.50 | 10/10 | 2/2 | `npm run eval:retrieval -- --real --sweep`, run on 2026-12-11; recorded in `evals/baseline.json` with `--update-baseline` |
+| bge-m3 (real) | 0.50 | 10/10 | 2/2 | `npm run eval:retrieval -- --real --sweep`, run on 2026-12-11 and again on 2026-12-16 with the same result; recorded in `evals/baseline.json` with `--update-baseline` |
 
-The test embedder matches shared words, not meaning. Its three misses are paraphrases with no word in common with the rule ("send back a sealed carton" against "return unopened products"). That is the gap a real embeddings model should close. CI uses the test embedder only as a regression bar for the pipeline. The threshold for bge-m3 will be chosen from the `--sweep` table, and the reason recorded here.
+The test embedder matches shared words, not meaning. Its three misses are paraphrases with no word in common with the rule ("send back a sealed carton" against "return unopened products"). That is the gap a real embeddings model should close. CI uses the test embedder only as a regression bar for the pipeline. The threshold for bge-m3 was chosen from the `--sweep` table; the reason is recorded below.
 
 Threshold chosen for bge-m3: **0.50** (unchanged in `src/embed.ts`). The sweep found every expected rule from 0.10 to 0.60 and abstained on both off-topic questions from 0.50 to 0.80, so 0.50 to 0.60 is the safe band. The weakest correct match scored 0.621 and the highest-scoring off-topic question 0.453, so 0.50 leaves a margin on both sides. At 0.65 one rule is missed (9/10), at 0.75 all of them are.
 
@@ -59,11 +59,30 @@ The live smoke test now checks this, and passed 46/46 on 2026-12-13.
 | something to clean greasy pans | Dish Soap Bar; misses the dishwashing liquid | Dish Soap Bar 0.651, then Dishwashing Liquid 0.596 |
 | a drink for after meals | Green Tea | Green Tea 0.612 |
 
+Rerun on 2026-12-18 with the same results; the full output is in `evals/compare-search-prod.txt`.
+
 What it shows:
 
 - **A code has no meaning to embed.** Search by words found all three codes, and search by meaning found none. The threshold kept it from suggesting a wrong product.
 - **The policy question set gains nothing from words.** It has no code in it, and search by meaning already finds 10 of 10. So there is no hybrid search for policies.
 - **Open: looking up a product by its code.** No tool does this today: `find_products` abstains, and its description tells the model to use it for needs, not codes. Matching an exact SKU would be enough, without full hybrid search. It is not built.
+
+## How to run it
+
+```bash
+cd step-08-semantic-search-pgvector
+npm install
+# .env.neon (git-ignored): owner strings for this step's production branch and the development branch (see .env.neon.example)
+npm run neon:migrate -- dev           # migrations, shared and enterprise databases on the development branch
+npm run neon:connector -- dev         # stockroom_app can log in
+npm run embed -- dev                  # product and policy embeddings (real bge-m3 needs .env.ai)
+npm run eval:retrieval                # the question set with the test embedder, as CI runs it
+npm test                              # its own databases on the development branch, dropped at the end
+npm run typecheck
+npm run db:migrate:local && npm run dev   # the Worker locally, at /mcp
+```
+
+Production (only with approval): `npm run neon:migrate -- prod --confirm-production`, `npm run neon:connector -- prod --confirm-production`, `npm run hyperdrive:create -- --confirm-production`, the new IDs in `cloudflare.config.ts`, then `npm run deploy` and `npm run smoke -- <url> --seed prod --confirm-production`.
 
 ## Test results (real Postgres on the shared `step-07-dev`, `--no-file-parallelism`)
 
@@ -80,9 +99,23 @@ Every one of the 146 tests has passed on real Postgres in at least one run. **Ou
 
 The first smoke run had 4 failures, all in the search tools: the `step-08` branch had been reset from its parent a second time after migration 0008 was applied, so `policy_passages` and the `vector` extension were gone. 0008 was re-applied and the second run passed 45/45.
 
+## The dedicated tier in production (2026-12-18)
+
+The production tenant directory was empty, so the dedicated tier had been proven only by the local cross-tenant suite. With the learner's approval, two new synthetic companies were signed up through the live OAuth flow: **E** on the dedicated tier (`npm run neon:provision -- prod --org <E> --tier dedicated --confirm-production`) and **S** on the shared tier. **25/25 checks passed** (full output: `.coordinator/evidence/step08-enterprise-prod-2026-12-18.txt`):
+
+- `npm run embed -- prod --org <E> --policies strict --confirm-production` embedded 3 documents (15 passages) and 25 product descriptions with real bge-m3 **into `stockroom_enterprise`** (0 in the shared database). For S with the standard set, they went into `stockroom` (0 in the dedicated one). The script follows the tenant directory, as the Worker's router does.
+- `search_sales_policy` through the live Worker cited 3 passages for each company, every one stored for that company in its own database.
+- Which database answered the other tools: `create_order` by E added one order to `stockroom_enterprise` only, and S's to `stockroom` only. E's 50 listed orders were all E's dedicated customers, and neither company saw the other's names in six read tools.
+- No token or a tampered token got 401, and E naming S's company in a tool was refused.
+- No pre-existing company's rows changed (35 company-table counts compared).
+
 ## Index and EXPLAIN
 
 `npm run neon:explain -- prod --org <smoke-test company> --confirm-production` on 2026-12-11, with 2 passages for that company: the planner used a **Bitmap Index Scan on `policy_passages_pkey`** (`org_id = ...`), then sorted by `embedding <=> query` in memory (quicksort, 25 kB), execution 0.207 ms. It did **not** use the HNSW index, even with sequential scans discouraged: at a few passages per company, filtering by company through the primary key and sorting is cheaper. HNSW starts to pay off at tens of thousands of rows per search.
+
+Rerun on 2026-12-18 for the company with the most passages (17, in 4 documents): the same plan, **Bitmap Index Scan on `policy_passages_pkey`**, a top-N heapsort of the 17 rows, and no HNSW index, with or without sequential scans; 0.19 ms once cached. The full plans are in `evals/explain-prod.txt`.
+
+When it starts to matter, and one catch: HNSW searches the nearest vectors across all companies first and applies the company filter after, so at scale a search for one company could get back too few of its own rows and abstain wrongly. Before relying on the index, turn on pgvector's iterative scan (`SET hnsw.iterative_scan = relaxed_order`) or partition by company.
 
 ## Cost estimate (to check against real sizes in Phase 3)
 
