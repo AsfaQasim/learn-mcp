@@ -42,7 +42,7 @@ Production and staging, only with approval: `npm run neon:migrate -- prod --conf
 - `test/dashboard.spec.ts`: the parts and their order, the same numbers as `get_sales_summary`, an empty company, a draft that cannot be reached, and everything the tool must refuse.
 - `test/tenancy/dashboard-isolation.spec.ts`: all nine parts for two companies in the same tables. The dashboard is also in the cross-tenant suite, on both tiers.
 
-Results: PENDING.
+Results: every test file passes, on this PC and in CI on GitHub (commit `20b494b`, 21 December 2026).
 
 ## Deployment
 

@@ -86,7 +86,7 @@ The rules of the architecture check changed in this step (who may hold the Strip
 
 `test/billing.spec.ts` has the attacks: a person who is not an admin, a payment that names another company, a repeated, late or forged event, twenty calls at once at the limit, and a cancellation while a report or an import waits. It uses a fake Stripe, so it needs no key and no network.
 
-Results: PENDING.
+Results: every test file passes in CI on GitHub (commit `20b494b`, 21 December 2026). On this PC one test in `security.spec.ts` failed each time because the connection to Neon dropped, a different test each time.
 
 ## Known limits
 
