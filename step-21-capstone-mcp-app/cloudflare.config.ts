@@ -9,10 +9,10 @@ import { environmentFor } from "./environments.ts";
 export default defineConfig(({ mode }) => {
   const e = environmentFor(mode);
   return {
-  // Steps 11 on live on a second free Cloudflare account, because the first one is close to its
-  // limit of 10 Hyperdrive configs (docs/costs-and-cleanup.md). Pinning the account makes a
-  // command run with the wrong sign-in fail instead of deploying to the first account.
-  accountId: "d1d3e012ff010f5bd9dee78c034d0562",
+  // The capstone lives on the first Cloudflare account: steps 11 to 15 use all 10 free Hyperdrive
+  // configs of the second one, and this product needs only one for each environment. Pinning the
+  // account makes a command run with the wrong sign-in fail instead of deploying elsewhere.
+  accountId: "e957a54f63d1bdb86a588a958e646f37",
   worker: {
     // Each step deploys as its own Worker, so earlier steps stay live while graded.
     name: e.worker,

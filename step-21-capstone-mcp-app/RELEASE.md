@@ -4,7 +4,7 @@
 
 For **staging** first, then the same for production. The learner does the steps marked ✋.
 
-1. ✋ Neon: a branch `step-21-staging` (and `step-21`) in the second project. Put the owner's pooled string in `.env.neon`.
+1. ✋ Neon: a branch `step-21-staging` (and `step-21`) in the capstone's own project. Put the owner's pooled string in `.env.neon`.
 2. `npm run neon:migrate -- staging`, then `npm run neon:connector -- staging`. Production also needs `--confirm-production`.
 3. D1: `npx cf d1 create` for `learn-mcp-step-21-staging-auth` (and `learn-mcp-step-21-auth`). Put the IDs in `environments.ts` and in the `db:migrate:*` scripts, then run those scripts.
 4. ✋ Hyperdrive: `npm run hyperdrive:create -- --staging`, in your own terminal because the request holds a password. Put the ID in `environments.ts`. One config per environment.
@@ -35,7 +35,7 @@ When customers are affected, roll back first and look for the cause later.
    npx cf workers deployments create --worker learn-mcp-step-21 --strategy percentage --versions '[{"version_id":"<GOOD>","percentage":100}]'
    ```
 
-3. `curl -s -o /dev/null -w '%{http_code}' https://learn-mcp-step-21.asfaqasim-mcp2.workers.dev/mcp` answers `401`, and one question works in Claude.
+3. `curl -s -o /dev/null -w '%{http_code}' https://learn-mcp-step-21.asfaqasim145.workers.dev/mcp` answers `401`, and one question works in Claude.
 4. Write below what happened, and fix it on `main`.
 
 A rollback does not undo rows, migrations or secrets.

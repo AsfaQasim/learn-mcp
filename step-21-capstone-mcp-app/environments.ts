@@ -21,7 +21,7 @@ export interface Environment {
   rateLimitNamespace: string;
 }
 
-const SUBDOMAIN = "asfaqasim-mcp2.workers.dev";
+const SUBDOMAIN = "asfaqasim145.workers.dev";
 
 export const environments = {
   development: {
@@ -29,7 +29,7 @@ export const environments = {
     origin: "http://localhost:8787",
     domains: [],
     // Local simulations: these IDs name nothing on Cloudflare, so a deploy of this mode fails.
-    d1: "00000000-0000-0000-0000-000000000021",
+    d1: "00000000-0000-4000-8000-000000000021",
     hyperdrive: "00000000000000000000000000000021",
     rateLimitNamespace: "2103",
   },
@@ -37,7 +37,7 @@ export const environments = {
     worker: "learn-mcp-step-21-staging",
     origin: `https://learn-mcp-step-21-staging.${SUBDOMAIN}`,
     domains: [],
-    d1: "REPLACE_WITH_STEP_21_STAGING_D1_ID",
+    d1: "1ebde591-8cf4-48e0-96c9-93a65bf9b552",
     hyperdrive: "REPLACE_WITH_STEP_21_STAGING_HYPERDRIVE_ID",
     rateLimitNamespace: "2102",
   },
@@ -47,8 +47,8 @@ export const environments = {
     //   origin: "https://mcp.example.com", domains: ["mcp.example.com"]
     origin: `https://learn-mcp-step-21.${SUBDOMAIN}`,
     domains: [],
-    d1: "REPLACE_WITH_STEP_21_D1_ID",
-    hyperdrive: "REPLACE_WITH_STEP_21_HYPERDRIVE_ID",
+    d1: "c789f2b0-50ed-454d-9f47-47cffe50af16",
+    hyperdrive: "90a35a9ed5b84266b5190b0abcfdd6e3",
     rateLimitNamespace: "2101",
   },
 } satisfies Record<string, Environment>;

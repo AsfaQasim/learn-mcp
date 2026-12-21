@@ -1,10 +1,10 @@
-**Live URL:** PENDING. Not deployed yet. It will be `https://learn-mcp-step-21.asfaqasim-mcp2.workers.dev/mcp`.
+**Live URL:** PENDING. Not deployed yet. It will be `https://learn-mcp-step-21.asfaqasim145.workers.dev/mcp`.
 
 # Step 21: Stockroom Inventory
 
 An app for the stockroom of a small distributor or retailer, used from Claude or ChatGPT. Staff ask what is on the shelf, book what changes, and order what is low. Managers approve orders and set the rules. The right screen appears in the chat.
 
-Status: code, tests and documents are written. Anything marked PENDING has not happened yet.
+Status (21 December 2026): code, tests and documents are written, and every test file passes in CI. Ready for the first deploy: the production database on Neon (a project of its own, branch `step-21`) is migrated with row-level security forced, and staging and production each have their own sign-in database on D1. Still missing: the Hyperdrive config of each environment, the staging branch on Neon, and the deploys themselves. Anything marked PENDING has not happened yet.
 
 ## The design
 
