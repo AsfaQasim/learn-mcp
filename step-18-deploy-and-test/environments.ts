@@ -33,7 +33,7 @@ export const environments = {
     origin: "http://localhost:8787",
     domains: [],
     // Local simulations: these IDs name nothing on Cloudflare, so a deploy of this mode fails.
-    d1: "00000000-0000-0000-0000-000000000018",
+    d1: "00000000-0000-4000-8000-000000000018",
     kv: "00000000000000000000000000000018",
     hyperdrive: "00000000000000000000000000000018",
     hyperdriveEnterprise: "00000000000000000000000000000019",
