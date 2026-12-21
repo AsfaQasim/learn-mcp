@@ -55,7 +55,11 @@ export interface RpcReply {
 export type Fetcher = (request: Request) => Promise<Response>;
 
 // By default, requests go to this step's real Worker, with its real NOTES binding.
-const worker: Fetcher = (request) => exports.default.fetch(request);
+const worker: Fetcher = (request) => {
+  const handler = exports.default;
+  if (!handler?.fetch) throw new Error("Worker default fetch export is unavailable in the test runtime.");
+  return handler.fetch(request);
+};
 
 /** The per-request envelope every 2026-07-28 request carries in params._meta. */
 const ENVELOPE = {

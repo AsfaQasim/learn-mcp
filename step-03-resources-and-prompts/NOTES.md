@@ -30,7 +30,7 @@ After a successful `create_note` or `delete_note`, the server sends `notificatio
 | `examples/bad-tool.ts` | Step 02's deliberately bad tool, kept for its regression test. Not imported by `src/`, so not deployed |
 | `scripts/smoke-test.ts` | Raw JSON-RPC and real HTTP end-to-end check, local or live (`npm run smoke -- <url>`), including a real `subscriptions/listen` stream |
 | `test/*.spec.ts` | 109 Vitest tests in the Workers runtime (54 carried over from step 02, 55 new) |
-| `wrangler.jsonc` | Worker name `learn-mcp-step-03`, `compatibility_date` 2026-12-06 (UTC), and the `NOTES` KV binding to this step's own namespace `learn-mcp-step-03-notes` |
+| `cloudflare.config.ts`, `vite.config.ts` | Typed Worker name, UTC compatibility date, this step's `NOTES` KV binding and Cloudflare Vite build |
 
 ### How the step was copied
 
@@ -116,23 +116,23 @@ Suggestions: nothing needs to move now. Later candidates: once step 10 adds skil
 ```bash
 cd step-03-resources-and-prompts
 npm ci
-npm run typecheck   # wrangler types && tsc && tsc -p test
+npm run typecheck   # cf workers types && tsc && tsc -p test
 npm test            # 109 tests in workerd, local KV only
-npm run dev         # http://127.0.0.1:8787/mcp
-npm run smoke -- http://127.0.0.1:8787/mcp
+npm run dev         # use the printed local URL plus /mcp
+npm run smoke -- http://localhost:5173/mcp  # replace port with the one cf dev prints
 ```
 
 Watching the notification arrive, with two curl commands against `npm run dev` (run the first in one terminal; it stays open):
 
 ```bash
-# Terminal 1: hold a subscriptions/listen stream open
-curl -N -X POST http://127.0.0.1:8787/mcp \
+# Terminal 1: hold a subscriptions/listen stream open (replace 5173 if cf dev prints another port)
+curl -N -X POST http://localhost:5173/mcp \
   -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
   -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: subscriptions/listen" \
   -d '{"jsonrpc":"2.0","id":"listen-1","method":"subscriptions/listen","params":{"notifications":{"resourcesListChanged":true},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1.0.0"}}}}'
 
 # Terminal 2: create a note while the stream is open
-curl -X POST http://127.0.0.1:8787/mcp \
+curl -X POST http://localhost:5173/mcp \
   -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
   -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: tools/call" -H "Mcp-Name: create_note" \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_note","arguments":{"account":"Lahore Traders","text":"Notification test note.","category":"call"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1.0.0"}}}}'
@@ -149,6 +149,10 @@ npx @modelcontextprotocol/inspector@2.17.0 --cli <url> --method prompts/get --pr
 ```
 
 ## Test results
+
+### Current local cf migration (2026-12-17)
+
+`cf migrate --dry-run` previewed the Step 03 conversion in a clean isolated worktree, and `cf migrate` generated its typed config. Its automatic package install stalled; I stopped that isolated process, installed the pinned cf/Vite dependencies separately, and completed the Vite conversion. `npm run typecheck`, `npm run build`, and Workers Vitest **109/109** (eight files) then passed. Logs are in `../.coordinator/test-logs/step03-cf-*.log`. This build has not been deployed; the older live results below describe the previous Wrangler version.
 
 ### Automated (Vitest 5.1.2 in workerd, local KV emptied before each test), 2026-12-06
 
