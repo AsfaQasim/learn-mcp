@@ -11,6 +11,23 @@ Status: deployed 2026-12-12, version `5bd3e7a8-fb00-47b7-9044-f70c84a85a20`, liv
 - **A per-user rate limit**: at most 20 write-tool calls per user in any rolling minute, checked at the start of every write tool (`create_order`, `update_company_settings`, `invite_member`, `remove_member`, `add_policy_document`, `update_company_playbook`, `add_to_draft`, `clear_draft`, `submit_draft`). Over the limit, the tool returns a recoverable error that says how many seconds to wait. Reading tools are never limited.
 - **A cleanup alarm**: each draft change sets the object's one alarm for 24 hours later; the alarm clears a draft left untouched that long and then sets no further alarm.
 
+## How to run it
+
+```bash
+cd step-11-durable-objects
+npm install
+# .dev.vars (from .dev.vars.example) and .env.neon (from .env.neon.example), both git-ignored
+npm run neon:migrate -- dev        # migrations on the development branch
+npm run neon:connector -- dev      # a password for the role the Worker uses
+npm run typecheck
+npm test                           # makes its own database on the development branch and drops it
+npm run eval:retrieval             # the retrieval question set with the test embedder
+npm run db:migrate:local           # the local sign-in database
+npm run dev                        # the Worker on this computer, at /mcp
+```
+
+Production, only with approval: `npm run neon:migrate -- prod --confirm-production` first, then `npm run deploy`, then `npm run smoke -- <url>`.
+
 ## Design decisions
 
 - **The /mcp handler stays stateless.** `createMcpHandler` still builds a server per request. The Durable Object is not an MCP session (the old `McpAgent` pattern kept one object per session); it is per user, outlives any session or device, and is called over RPC only by the tools that need it.
@@ -18,7 +35,7 @@ Status: deployed 2026-12-12, version `5bd3e7a8-fb00-47b7-9044-f70c84a85a20`, liv
 - **Rolling window, not a per-minute counter**, so a burst at second 59 cannot double up with one at second 61.
 - **Fail closed.** If the object cannot be reached, write tools refuse ("nothing was changed") instead of skipping the limit.
 - **The draft holds only checked data.** `add_to_draft` reads the customer and SKUs from Neon (as the connector, under RLS) before storing them, so an unknown or another company's ID is refused with the same "not found" message as `create_order`.
-- **Submitting is safe to retry.** The draft is cleared only if it is still the version that was saved (`clearDraftIfVersion`). A second `submit_draft` finds an empty draft and records nothing. If saving fails, the draft is kept.
+- **Submitting is safe to retry.** The draft is cleared only if it is still the one that was saved (`clearSavedDraft`, by draft ID and version), and each draft becomes at most one order (see the fix below). If saving fails, the draft is kept.
 - **Cost.** An idle object is evicted from memory and costs nothing; its storage stays. There is at most one alarm per object, and only while a draft exists (the write log holds at most 20 rows and is pruned on every check), so the free plan's request allowance is not spent on timers.
 
 ## Tenant isolation
@@ -35,6 +52,19 @@ Status: deployed 2026-12-12, version `5bd3e7a8-fb00-47b7-9044-f70c84a85a20`, liv
 - Fresh `.dev.vars` with a newly generated `BETTER_AUTH_SECRET`.
 - Neon: branch `step-11` in `learn-mcp-2`, made from `step-10`. Step 11 adds no Neon migration: 0001 to 0009 were verified on the branch.
 - Hyperdrive `learn-mcp-step-11-db` and `learn-mcp-step-11-enterprise-db` on the second account, query caching off.
+
+## Fixed after the first deploy (2026-12-15)
+
+A later review found a bug.
+
+**One draft, one order.** Two `submit_draft` calls at the same moment, or a retry after the database saved the order but its answer was lost, could record the same draft as two orders.
+
+- Each draft now has an ID made by the server. The order and a receipt (`draft_submissions`, migration 0015) are saved in one transaction, under the company's order lock. A repeated submit finds the receipt, names the order that already exists and saves nothing.
+- The user's Durable Object lets one call at a time submit a draft, and blocks edits meanwhile. If that call never finishes, a retry can take over after 30 seconds. An older call that wakes up later finds that it lost its turn, and stops.
+- When nobody can know whether an order was saved, the tool says so. It never says "nothing was saved" unless the database showed that.
+- The migration number skips ahead because steps 12 to 16 already use the numbers in between.
+
+Tests: TESTS_LINE
 
 ## Tests added or changed
 

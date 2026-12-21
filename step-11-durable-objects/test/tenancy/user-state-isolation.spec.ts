@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { userStateOf } from "../../src/user-state";
-import { flowFetch, newCaller, reconnect, type Caller } from "../callers";
+import { flowFetch, type Caller, newCaller, reconnect, verifyEmail } from "../callers";
 import { asCaller, BASE, callTool, textOf, type RpcReply } from "../mcp";
 import { loadTinyCompany, orgOf } from "../pg";
 
@@ -53,6 +53,7 @@ describe("through the Worker: drafts belong to one user in one company", () => {
     // A also joins B's company (invited by B's admin), so one user is in two companies.
     const invite = (await tool(B, "invite_member", { email: A.email })).result?.structuredContent as { acceptUrl: string };
     const invitationId = new URL(invite.acceptUrl).searchParams.get("id") ?? "";
+    await verifyEmail(A); // invitations need a verified email (S07-22)
     const accepted = await flowFetch(`${BASE}/api/auth/organization/accept-invitation`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: BASE, cookie: A.cookie },
