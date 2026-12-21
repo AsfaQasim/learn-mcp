@@ -24,6 +24,7 @@
     "check:architecture": "bash scripts/check-architecture.sh",
     "evals": "node --env-file-if-exists=.dev.vars scripts/evals.ts",
     "smoke": "node scripts/smoke-test.ts",
+    "oracle": "node scripts/compare-oracle.ts",
     "receiver:deploy": "cd receiver && cf deploy",
     "build:widgets": "node scripts/build-widgets.ts",
     "build:skills": "node scripts/build-skills.ts",

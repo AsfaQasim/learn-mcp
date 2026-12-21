@@ -2,7 +2,7 @@ Live URL: PENDING (not deployed yet).
 
 # Step 17 notes: testing and observability
 
-Status (20 December 2026): the code is written and every test passes on it: the typecheck and all 27 test files in the Workers runtime, including the cross-tenant suite, row-level security and every isolation file. `npm run build` passes. It is **not deployed yet**: it needs its own Neon branch, D1, KV and Hyperdrive configs, and the second Cloudflare account has no Hyperdrive room left. CI runs once the code is pushed. The eval pass (`evals/RESULTS.md`) and the live telemetry check need the deploy.
+Status (20 December 2026): the code is written and every test passes on it: the typecheck and all 27 test files in the Workers runtime, including the cross-tenant suite, row-level security and every isolation file. `npm run build` passes. It is **not deployed yet**: it needs its own Neon branch, D1, KV and Hyperdrive configs, and the second Cloudflare account has no Hyperdrive room left. CI on GitHub passes (commit `20b494b`, 21 December 2026). The eval pass (`evals/RESULTS.md`) and the live telemetry check need the deploy.
 
 ## What this step adds
 
@@ -61,7 +61,7 @@ It has not been run, because it needs paid Claude API credits and this work is d
 - `test/observability.spec.ts` (new): the outcome of each kind of failure, and that a log line holds the IDs and nothing personal.
 - The rest of the suite comes from the earlier steps.
 
-Results: PENDING.
+Results: every test file passes, on this PC and in CI on GitHub (commit `20b494b`, 21 December 2026). The levels of verification are in [VERIFICATION.md](VERIFICATION.md): 1 and 2 have run, 3 (browser) and 4 (business oracle) are PENDING.
 
 ## Resources (all dedicated to step 17)
 
