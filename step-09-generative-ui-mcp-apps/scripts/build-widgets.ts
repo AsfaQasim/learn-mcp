@@ -4,7 +4,7 @@
  *   npm run build:widgets
  *
  * It bundles widgets/main.tsx (all three widgets, React and the ext-apps App class) into ONE
- * minified script with esbuild (Wrangler already uses esbuild, so this adds no new tool), and
+ * minified script with esbuild (Cloudflare's tooling already uses esbuild, so this adds no new tool), and
  * writes src/generated/widgets.ts with that script, widgets/styles.css and a widgetHtml(name)
  * function that wraps them in a page with <body data-widget="name">.
  *
@@ -12,7 +12,7 @@
  * outside origins, so a <script src="https://cdn..."> would leave a blank box.
  * Why one shared script: three separate bundles would put React three times into the Worker
  * (Workers Free allows 3 MB compressed per Worker).
- * Why a .ts file: Wrangler, tsc and the Vitest plugin all import a .ts module with no special
+ * Why a .ts file: Node, tsc and the Vitest plugin all import a .ts module with no special
  * loader. src/generated/ is git-ignored build output, rebuilt before dev, test, typecheck and deploy.
  *
  * Plain TypeScript that Node 24 runs directly (type stripping).

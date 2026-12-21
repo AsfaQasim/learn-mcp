@@ -14,6 +14,23 @@ Status: tests 153/153 on real Postgres, deployed and verified live on 2026-12-11
 - `scripts/build-widgets.ts` (`npm run build:widgets`) bundles all three widgets with esbuild into **one** shared inline script, so the Worker holds React once rather than three times. Each resource is a self-contained page that names its widget with `<body data-widget="...">`. The output, `src/generated/widgets.ts`, is git-ignored. `dev`, `test`, `typecheck` and `deploy` rebuild it first.
 - Every tool keeps its text summary and structured result, so a host without MCP Apps still gets a full answer. `open_order_form`'s text lists the customers and products and tells the model to confirm the order and call `create_order` itself.
 
+## How to run it
+
+```bash
+cd step-09-generative-ui-mcp-apps
+npm install
+# .dev.vars (from .dev.vars.example) and .env.neon (from .env.neon.example), both git-ignored
+npm run neon:migrate -- dev        # migrations on the development branch
+npm run neon:connector -- dev      # a password for the role the Worker uses
+npm run typecheck
+npm test                           # makes its own database on the development branch and drops it
+npm run eval:retrieval             # the retrieval question set with the test embedder
+npm run db:migrate:local           # the local sign-in database
+npm run dev                        # the Worker on this computer, at /mcp
+```
+
+Production, only with approval: `npm run neon:migrate -- prod --confirm-production` first, then `npm run deploy`, then `npm run smoke -- <url>`.
+
 ## Sizes (measured 2026-12-09)
 
 | What | Size |
@@ -23,6 +40,10 @@ Status: tests 153/153 on real Postgres, deployed and verified live on 2026-12-11
 | Whole Worker (`wrangler deploy --dry-run`) | 4,932 KiB, **938 KiB gzipped** (Workers Free limit: 3 MB compressed) |
 
 The first build made three separate pages of 876 KB each, which would have added about 650 KB gzipped to the Worker. One shared bundle cut that to a third. Tool results stay small: the widget gets the same structured result the model sees (at most 50 orders, 36 summary groups, or 100 customers and 100 products).
+
+## Built with Wrangler
+
+This step was built before the bootcamp moved to the Cloudflare CLI, so it keeps `wrangler.jsonc`. The bootcamp's README says that steps already built with Wrangler keep working and are graded the same. The copy into step 11 was converted to `cloudflare.config.ts`.
 
 ## Tenant isolation
 

@@ -4,7 +4,7 @@
  * The CLI runs in Node, where the D1 binding does not exist, so it gets the same
  * plugin configuration with an empty in-memory SQLite database (D1 is SQLite).
  * Against an empty database the CLI writes the full CREATE TABLE schema, which
- * is saved as a D1 migration and applied with `wrangler d1 migrations apply`.
+ * is saved as a D1 migration and applied with `cf d1 migrations apply`.
  */
 import { DatabaseSync } from "node:sqlite";
 import { createAuth } from "./src/auth";
