@@ -1,0 +1,25 @@
+{
+  "about": "Step 19: 20 requests of a manager, each with the tool and the widget that are right. tool: right first choices. args: values the call must contain. live: read-only, so it also runs through the MCP connector.",
+  "prompts": [
+    {"id":1,"who":"manager","prompt":"How did we do last quarter?","tool":["show_dashboard"],"args":{"from":"2026-07-01","to":"2026-09-30"},"widget":"dashboard","live":true},
+    {"id":2,"who":"manager","prompt":"Give me the key figures for June 2026, nothing else.","tool":["show_dashboard"],"args":{"sections":["kpis"],"from":"2026-06-01","to":"2026-06-30"},"widget":"dashboard","live":true},
+    {"id":3,"who":"manager","prompt":"I have two minutes before a meeting. How is the business doing this year?","tool":["show_dashboard"],"args":{"from":"2026-01-01"},"widget":"dashboard","live":true},
+    {"id":4,"who":"manager","prompt":"Show revenue, best products and the latest orders for June 2026 on one screen.","tool":["show_dashboard"],"args":{"from":"2026-06-01","to":"2026-06-30"},"widget":"dashboard","live":true},
+    {"id":5,"who":"manager","prompt":"Was March 2026 better than February?","tool":["show_dashboard"],"args":{"from":"2026-03-01","to":"2026-03-31"},"widget":"dashboard","live":true},
+    {"id":6,"who":"manager","prompt":"Who are our five best customers and what do they mean for the year 2026?","tool":["show_dashboard"],"args":{"from":"2026-01-01"},"widget":"dashboard","live":true},
+    {"id":7,"who":"manager","prompt":"What is still open on my desk: drafts, imports, reports?","tool":["show_dashboard"],"widget":"dashboard","live":true},
+    {"id":8,"who":"manager","prompt":"Where do we sell the most? I want cities and the total.","tool":["show_dashboard"],"widget":"dashboard","live":true},
+    {"id":9,"who":"manager","prompt":"Prepare one screen for the board: figures, trend, products, customers and cities for 2026.","tool":["show_dashboard"],"args":{"from":"2026-01-01"},"widget":"dashboard","live":true},
+    {"id":10,"who":"manager","prompt":"Draw me a chart of sales per month that I can switch to products.","tool":["get_sales_summary"],"args":{"group_by":"month"},"widget":"sales-chart","live":true},
+    {"id":11,"who":"manager","prompt":"Compare revenue per customer as a chart, the top 20.","tool":["get_sales_summary"],"args":{"group_by":"customer","limit":20},"widget":"sales-chart","live":true},
+    {"id":12,"who":"manager","prompt":"List every order of customer 3 so that I can page through them.","tool":["list_orders"],"args":{"customer_id":3},"widget":"orders-table","live":true},
+    {"id":13,"who":"manager","prompt":"Which orders had SKU-007 in January 2026?","tool":["list_orders"],"args":{"sku":"SKU-007","from":"2026-01-01","to":"2026-01-31"},"widget":"orders-table","live":true},
+    {"id":14,"who":"manager","prompt":"I want to type in a new order.","tool":["open_order_form"],"widget":"order-form","live":false},
+    {"id":15,"who":"manager","prompt":"Build the full sales report for 2025 in the background.","tool":["generate_sales_report"],"args":{"from":"2025-01-01","to":"2025-12-31"},"widget":"task-status","live":false},
+    {"id":16,"who":"manager","prompt":"Is my report done?","tool":["get_report_status"],"widget":"task-status","live":true},
+    {"id":17,"who":"manager","prompt":"Do the monthly sales review for May 2026.","tool":["show_dashboard","get_company_settings"],"args":{"from":"2026-05-01","to":"2026-05-31"},"widget":"dashboard","live":true},
+    {"id":18,"who":"manager","prompt":"What is the average order worth? One number is enough.","tool":["answer_business_question"],"args":{"question":"average_order_value"},"live":true},
+    {"id":19,"who":"manager","prompt":"How much discount may I give without asking?","tool":["search_sales_policy"],"live":true},
+    {"id":20,"who":"manager","prompt":"Show me the sales forecast for next quarter.","tool":["show_dashboard","get_sales_summary"],"live":true}
+  ]
+}
