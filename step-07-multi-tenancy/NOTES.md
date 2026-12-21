@@ -22,6 +22,21 @@ The Step 06 server becomes multi-tenant. The company, user, role and tier are re
 
 Migrations 0005 and 0006 keep their Step 06 header comments on purpose: the runner stores a checksum for each applied file, and `step-07` inherited them from `step-06`, so the files must stay byte-for-byte the same.
 
+## How to run it
+
+```bash
+cd step-07-multi-tenancy
+npm install
+# .env.neon (git-ignored): owner strings for this step's production branch and the development branch (see .env.neon.example)
+npm run neon:migrate -- dev           # migrations, shared and enterprise databases on the development branch
+npm run neon:connector -- dev         # stockroom_app can log in
+npm test                              # its own databases on the development branch, dropped at the end
+npm run typecheck
+npm run db:migrate:local && npm run dev   # the Worker locally, at /mcp
+```
+
+Production (only with approval): `npm run neon:migrate -- prod --confirm-production`, `npm run neon:connector -- prod --confirm-production`, `npm run hyperdrive:create -- --confirm-production`, the new IDs in `wrangler.jsonc`, then `npm run deploy` and `npm run smoke -- <url> --seed prod --confirm-production`.
+
 ## Test results (real Postgres on `step-07-dev`, `--no-file-parallelism`)
 
 | Run | Date | Result | Notes |
@@ -35,6 +50,18 @@ Every one of the 130 tests has passed on real Postgres in at least one run. **Ou
 ## Live smoke test
 
 `node scripts/smoke-test.ts https://learn-mcp-step-07.asfaqasim145.workers.dev --seed prod --confirm-production` on 2026-12-10: **41/41 PASS**. It covers anonymous 401 with the protected-resource challenge, OAuth discovery (PKCE S256, CIMD, DCR), sign-up through OAuth for two synthetic users, the 12 tools, a new company seeing no data, demo data in Alice's company only, cursor paging, totals, `create_order` refusing another company's customer the same way as a missing one, invitation and company choice, and promotion, demotion and removal taking effect on the same token's next request.
+
+## The dedicated tier in production (2026-12-18)
+
+The smoke test above uses the shared tier only, and the production tenant directory was empty, so the dedicated tier had been proven only by the local cross-tenant suite. With the learner's approval, two new synthetic companies were signed up through the live OAuth flow: **E**, provisioned on the dedicated tier with `npm run neon:provision -- prod --org <E> --tier dedicated --confirm-production`, and **S** on the shared tier. Each company's names were tagged so a leak would show. **21/21 checks passed** (full output: `.coordinator/evidence/step07-enterprise-prod-2026-12-18.txt`, script `.coordinator/evidence/enterprise-verify.ts`):
+
+- The directory routes E through `HYPERDRIVE_ENTERPRISE`; E's data is only in `stockroom_enterprise`, and S's only in `stockroom`.
+- Which database answered: E's `list_orders` returned 50 orders, all of E's dedicated customers. `create_order` by E added one order to `stockroom_enterprise` (361 to 362) and none to `stockroom`; S's order did the reverse.
+- Across six read tools, E never saw S's names and S never saw E's, and each saw its own.
+- A request with no token and one with a tampered token got 401. E naming S's company in `list_orders`, `get_company_settings` or `create_order` was refused.
+- No pre-existing company's rows changed in either database (20 company-table counts compared before and after).
+
+E and S stay in production as synthetic test accounts, like the smoke test's.
 
 ## Learner sections (to write in your own words)
 

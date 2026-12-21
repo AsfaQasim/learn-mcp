@@ -31,6 +31,13 @@ export function testDatabase(): TestDatabase {
   }
   const owner = new URL(raw);
   owner.hostname = owner.hostname.replace("-pooler", "");
+  const prodRaw = process.env.NEON_PROD_DIRECT_URL || process.env.NEON_PROD_POOLED_URL;
+  if (!prodRaw) throw new Error("The tests require the production endpoint only to prove that the development endpoint differs.");
+  const prod = new URL(prodRaw);
+  prod.hostname = prod.hostname.replace("-pooler", "");
+  if (owner.hostname === prod.hostname) {
+    throw new Error("Refusing to create test databases: development and production Neon endpoints match.");
+  }
   const adminUrl = owner.toString();
   process.env.STEP07_TEST_DB_NAME ??= `${TEST_DB_PREFIX}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const name = process.env.STEP07_TEST_DB_NAME;

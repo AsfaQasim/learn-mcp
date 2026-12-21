@@ -15,15 +15,19 @@
  *     ten questions work; list_orders pages with a cursor, get_sales_summary totals,
  *     create_order records an order (and refuses another company's customer the same
  *     way as a missing one); Bob, in his own company, still sees none of it
- *   - Alice (admin) invites Bob into her company; Bob reconnects choosing it, sees
- *     Alice's company's sales, is refused list_company_members (member)
- *   - promotion, demotion and removal take effect on Bob's next request (same token)
+ *   - Alice (admin) invites Bob into her company; Bob, whose email is not verified, is refused
+ *   - with --invitee-email <your own address>: Bob signs up with that address, the server emails
+ *     him the verification link, you open it and press Enter; then Bob accepts, reconnects choosing
+ *     Alice's company, sees its sales, is refused list_company_members (member), and promotion,
+ *     demotion and removal take effect on his next request (same token). Without it, those
+ *     checks are skipped (an @example.test address can never be verified).
  * The two synthetic accounts stay in D1 (and, with --seed, their synthetic sales in Neon).
  * Tokens, cookies, passwords and connection strings are never printed.
  *
  * Plain TypeScript that Node 24 runs directly (type stripping): no build step.
  */
 import { existsSync } from "node:fs";
+import { createInterface } from "node:readline/promises";
 import pg from "pg";
 import { QUESTIONS } from "../src/questions.ts";
 import { connect, type Connection, type FetchFn } from "../test/oauth-flow.ts";
@@ -36,6 +40,9 @@ if (!base || base.startsWith("--")) {
   console.error("Usage: node scripts/smoke-test.ts <server-origin> [--seed dev|prod [--confirm-production]]");
   process.exit(2);
 }
+const inviteeIndex = args.indexOf("--invitee-email");
+const inviteeEmail = inviteeIndex >= 0 ? args[inviteeIndex + 1] : undefined;
+if (inviteeIndex >= 0 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(inviteeEmail ?? "")) throw new Error("--invitee-email takes an email address you can read");
 const seedIndex = args.indexOf("--seed");
 const seedTarget = seedIndex >= 0 ? (args[seedIndex + 1] as Target) : undefined;
 if (seedTarget) {
@@ -145,7 +152,8 @@ async function main() {
 
   // 2. Two new users through the real OAuth flow (spaced out for the sign-in rate limit).
   const a = account("alice");
-  const b = account("bob");
+  // Bob gets the learner's real address when given, so his verification email can be opened.
+  const b = inviteeEmail ? { ...account("bob"), email: inviteeEmail } : account("bob");
   const alice = await connect(http, base, a, { mode: "sign-up" });
   check("Alice signed up through OAuth", !!alice.accessToken, alice.pages.join(" -> "));
   await sleep(4_000);
@@ -232,8 +240,30 @@ async function main() {
   // 5. Roles: Alice invites Bob as a member of her company.
   const invite = await orgPost(alice, "/invite-member", { email: b.email, role: "member", organizationId: ac.org_id });
   check("Alice invites Bob as member", invite.ok, `HTTP ${invite.status}`);
+  // The README's rule: only a signed-in user whose VERIFIED email matches may accept.
+  const early = await orgPost(bob, "/accept-invitation", { invitationId: invite.body.id });
+  check(
+    "Bob, email not verified yet, cannot accept (403)",
+    early.status === 403 && early.body.code === "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION",
+    `HTTP ${early.status}`,
+  );
+  if (!inviteeEmail) {
+    console.log("INFO  member, role-change and removal checks skipped: rerun with --invitee-email <an address you can read>");
+    console.log(failures === 0 ? "\nALL PASS (invitation checks partly skipped)" : `\n${failures} FAILED`);
+    process.exit(failures === 0 ? 0 : 1);
+  }
+  const sent = await fetch(`${base}/api/auth/send-verification-email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base, cookie: bob.cookie },
+    body: JSON.stringify({ email: b.email, callbackURL: "/accept-invitation" }),
+  });
+  check("the server sends Bob's verification email", sent.ok, `HTTP ${sent.status}`);
+  if (!sent.ok) throw new Error("no verification email was sent: is EMAIL_PROVIDER set up?");
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  await prompt.question(`ACTION  open the "Verify your email address for Stockroom" link sent to ${b.email}, then press Enter here... `);
+  prompt.close();
   const accept = await orgPost(bob, "/accept-invitation", { invitationId: invite.body.id });
-  check("Bob accepts the invitation", accept.ok, `HTTP ${accept.status}`);
+  check("Bob, now verified, accepts the invitation", accept.ok, `HTTP ${accept.status}`);
   await sleep(4_000);
   const bobInA = await connect(http, base, b, { mode: "sign-in", companyId: String(ac.org_id), clientId: bob.clientId });
   check("Bob reconnects and chooses Alice's company", claims(bobInA.accessToken).org_id === ac.org_id, bobInA.pages.join(" -> "));

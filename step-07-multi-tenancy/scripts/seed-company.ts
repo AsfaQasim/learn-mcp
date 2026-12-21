@@ -7,7 +7,7 @@
  *
  * Your company ID is the organization ID in this step's D1 auth database
  * (the org_id claim of your access token). Find it with:
- *   npx wrangler d1 execute learn-mcp-step-07-auth --remote --command \
+ *   npx cf d1 query 5c7267e1-2e29-4284-bb32-19f12e219299 --sql \
  *     "SELECT o.id, o.name FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId WHERE u.email = 'you@example.com'"
  */
 import pg from "pg";

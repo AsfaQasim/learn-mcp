@@ -6,11 +6,11 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file=.env.neon scripts/dev.ts",
-    "deploy": "wrangler deploy",
+    "deploy": "cf deploy",
     "test": "vitest run",
-    "typecheck": "wrangler types && tsc && tsc -p test",
-    "db:migrate:local": "wrangler d1 migrations apply learn-mcp-step-07-auth --local",
-    "db:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-07-auth --remote",
+    "typecheck": "cf workers types && tsc && tsc -p test",
+    "db:migrate:local": "cf d1 migrations apply 5c7267e1-2e29-4284-bb32-19f12e219299 --dir migrations --local",
+    "db:migrate:remote": "cf d1 migrations apply 5c7267e1-2e29-4284-bb32-19f12e219299 --dir migrations",
     "neon:migrate": "node --env-file=.env.neon scripts/migrate.ts",
     "neon:connector": "node --env-file=.env.neon scripts/set-connector-password.ts",
     "neon:provision": "node --env-file=.env.neon scripts/provision-tenant.ts",
@@ -18,7 +18,8 @@
     "neon:anomalies": "node --env-file=.env.neon scripts/show-anomalies.ts",
     "hyperdrive:create": "node --env-file=.env.neon scripts/hyperdrive.ts create",
     "hyperdrive:update": "node --env-file=.env.neon scripts/hyperdrive.ts update",
-    "smoke": "node scripts/smoke-test.ts"
+    "smoke": "node scripts/smoke-test.ts",
+    "build": "cf build"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",
@@ -33,11 +34,13 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@cloudflare/vitest-plugin": "1.10.3",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
+    "cf": "1.1.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.2",
-    "wrangler": "4.171.0"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   }
 }
