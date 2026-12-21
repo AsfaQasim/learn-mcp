@@ -9,6 +9,13 @@ One page per release: copy the list into the release's section at the end and ti
 3. **Durable Objects.** Does this release add, rename or delete a Durable Object class? Then it can't be rolled back past this point and can't be rolled out gradually. Release that change alone.
 4. **Push to `main`.** The `step-18 release` workflow tests, builds both environments, deploys staging, and runs the live isolation check and the evals there.
 
+## Verify and review
+
+These are the release gate. They use staging, and nothing goes to production before both are done.
+
+- Run `npm run oracle -- <staging origin> --seed staging`, repeat the browser check on staging as a test user, and update `VERIFICATION.md` for the commit being released.
+- Review the release with [REVIEW.md](REVIEW.md) against the approved [plan.md](plan.md). Any blocking finding stops the release. After a fix, rerun the checks it affects.
+
 ## Approve
 
 5. Open the waiting run under **Actions**. Read the staging job: every isolation check must say `PASS`.
