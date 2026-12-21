@@ -1,0 +1,7 @@
+{
+  "test": {
+    "foundInTop3": 7,
+    "correctAbstentions": 2,
+    "threshold": 0.2
+  }
+}
