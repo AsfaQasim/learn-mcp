@@ -79,7 +79,7 @@ All results below come from real runs. Nothing is estimated.
 | `npm test` | Passed: 2 files, 14/14 tests in the Workers runtime; `../.coordinator/test-logs/step01-cf-tests.log` |
 | Local MCP Inspector | `tools/list` returned `greet` and `get_time`; both calls returned structured results through `cf dev` at `localhost:5173/mcp`; `../.coordinator/test-logs/step01-inspector-*.log` |
 
-This cf build has not been deployed. The live results below describe the earlier Wrangler deployment and remain historical.
+This cf build was deployed on 2026-12-21 as version `3e6743e1-2b01-477d-a827-3ea64714e025`; the live `tools/list` returned `greet` and `get_time`. The live and client results below were recorded on the earlier Wrangler deployment.
 
 ### Local (2026-12-05)
 
