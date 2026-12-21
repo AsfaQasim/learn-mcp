@@ -16,7 +16,7 @@ export interface SalesServerOptions {
   identity: Identity;
   /** The auth database, for list_company_members. */
   authDb: D1Database;
-  /** The Neon connection string (a Wrangler secret). Never logged or returned. */
+  /** The Neon connection string (a Worker secret). Never logged or returned. */
   databaseUrl: string;
 }
 

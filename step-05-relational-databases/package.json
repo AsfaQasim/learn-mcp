@@ -5,17 +5,18 @@
   "description": "Step 05: Stockroom sales MCP server behind OAuth (Better Auth on D1), with a normalized sales database in Neon Postgres and read-only business-question tools",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "cf dev",
+    "deploy": "cf deploy",
     "test": "vitest run",
-    "typecheck": "wrangler types && tsc && tsc -p test",
-    "db:migrate:local": "wrangler d1 migrations apply learn-mcp-step-05-auth --local",
-    "db:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-05-auth --remote",
+    "typecheck": "cf workers types && tsc && tsc -p test",
+    "db:migrate:local": "cf d1 migrations apply 3877872d-f759-4b34-936e-9f1f52cc4fc3 --dir migrations --local",
+    "db:migrate:remote": "cf d1 migrations apply 3877872d-f759-4b34-936e-9f1f52cc4fc3 --dir migrations",
     "neon:migrate": "node --env-file=.env.neon scripts/migrate.ts",
     "neon:seed-company": "node --env-file=.env.neon scripts/seed-company.ts",
     "neon:anomalies": "node --env-file=.env.neon scripts/show-anomalies.ts",
     "neon:dev-vars": "node --env-file=.env.neon scripts/write-dev-vars.ts",
-    "smoke": "node scripts/smoke-test.ts"
+    "smoke": "node scripts/smoke-test.ts",
+    "build": "cf build"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",
@@ -30,11 +31,13 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@cloudflare/vitest-plugin": "1.10.3",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
+    "cf": "1.1.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.2",
-    "wrangler": "4.171.0"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   }
 }

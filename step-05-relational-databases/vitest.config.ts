@@ -5,8 +5,8 @@ import { defineConfig } from "vitest/config";
 import { readMigrations } from "./scripts/lib/migrations.ts";
 import { testDatabase } from "./test/neon-test-db.ts";
 
-// Runs every test inside the Workers runtime (workerd), using this step's wrangler
-// config. AUTH_DB is a local emulation, never the deployed database.
+// Runs every test inside the Workers runtime (workerd), using this step's
+// cloudflare.config.ts. AUTH_DB is a local emulation, never the deployed database.
 //
 // The sales database is REAL Postgres, not a mock: each test run creates its
 // own database on the step-05-dev Neon branch (test/global-setup.ts), applies
@@ -14,18 +14,18 @@ import { testDatabase } from "./test/neon-test-db.ts";
 // wrong SQL statement. The connection string comes from the git-ignored
 // .env.neon (NEON_DEV_DIRECT_URL) and is never printed.
 export default defineConfig(async () => {
-  const envFile = path.join(__dirname, ".env.neon");
+  const envFile = path.join(import.meta.dirname, ".env.neon");
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const db = testDatabase();
 
   // The same SQL files the CLIs use, read here in Node and handed to the tests.
-  const d1Migrations = await readD1Migrations(path.join(__dirname, "migrations"));
+  const d1Migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
   const neonMigrations = await readMigrations();
 
   return {
     plugins: [
       cloudflareTest({
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: true,
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: d1Migrations,
