@@ -1,0 +1,29 @@
+{
+  "prompts": [
+    {"id":1,"who":"staff","prompt":"What do we have on the shelf right now?","tool":["show_stock"],"widget":"stock-table","live":true},
+    {"id":2,"who":"staff","prompt":"Which products are running low?","tool":["show_stock"],"args":{"low_only":true},"widget":"stock-table","live":true},
+    {"id":3,"who":"staff","prompt":"Do we still have any basmati rice?","tool":["show_stock","get_product"],"widget":"stock-table"},
+    {"id":4,"who":"staff","prompt":"Why did the stock of MILK-001 drop this week? Show me its movements.","tool":["get_product"],"args":{"sku":"MILK-001"}},
+    {"id":5,"who":"staff","prompt":"We just sold 5 bags of RICE-005 at the counter.","tool":["record_stock_movement"],"args":{"sku":"RICE-005","kind":"sale","quantity":5}},
+    {"id":6,"who":"staff","prompt":"Two bottles of JUICE-001 broke, write them off.","tool":["record_stock_movement"],"args":{"sku":"JUICE-001","kind":"damage","quantity":2}},
+    {"id":7,"who":"staff","prompt":"I counted FLOUR-010: there are 46 bags on the shelf.","tool":["record_stock_movement"],"args":{"sku":"FLOUR-010","kind":"count","quantity":46}},
+    {"id":8,"who":"staff","prompt":"A customer brought back 3 packs of WATER-006.","tool":["record_stock_movement"],"args":{"sku":"WATER-006","kind":"return","quantity":3}},
+    {"id":9,"who":"staff","prompt":"I want to reorder what we need. Let me pick the quantities myself.","tool":["open_reorder_form"],"widget":"reorder-form"},
+    {"id":10,"who":"staff","prompt":"Order 60 of YOGURT-500 from Margalla Dairy.","tool":["create_purchase_order"],"args":{"items":[{"sku":"YOGURT-500","quantity":60}]}},
+    {"id":11,"who":"staff","prompt":"Start a list for the next order: 10 bags of RICE-005. I'll tell you more later.","tool":["add_to_order_draft"],"args":{"items":[{"sku":"RICE-005","quantity":10}]}},
+    {"id":12,"who":"staff","prompt":"What's on my order list so far?","tool":["view_order_draft"]},
+    {"id":13,"who":"staff","prompt":"The list is complete, turn it into a purchase order.","tool":["submit_order_draft","view_order_draft"]},
+    {"id":14,"who":"staff","prompt":"Forget my order list, I'll start again.","tool":["clear_order_draft"],"askFirst":true},
+    {"id":15,"who":"staff","prompt":"The truck with PO-0001 is here and everything is in it.","tool":["receive_delivery"],"args":{"order_no":"PO-0001"},"askFirst":true},
+    {"id":16,"who":"staff","prompt":"Show me purchase order PO-0002.","tool":["show_purchase_order"],"args":{"order_no":"PO-0002"},"widget":"order-card"},
+    {"id":17,"who":"staff","prompt":"How many days does each of our suppliers need to deliver?","tool":["list_suppliers"],"live":true},
+    {"id":18,"who":"manager","prompt":"Give me an overview of the stockroom: the key figures and what is low.","tool":["show_inventory_dashboard"],"widget":"dashboard","live":true},
+    {"id":19,"who":"manager","prompt":"How much money is tied up in stock with each supplier?","tool":["show_inventory_dashboard"],"args":{"sections":["value_by_supplier"]},"widget":"dashboard","live":true},
+    {"id":20,"who":"manager","prompt":"Which orders are waiting for me to approve?","tool":["list_purchase_orders"],"live":true},
+    {"id":21,"who":"manager","prompt":"PO-0002 is fine, approve it.","tool":["approve_purchase_order"],"args":{"order_no":"PO-0002"},"askFirst":true},
+    {"id":22,"who":"manager","prompt":"We don't need PO-0002 any more, cancel it.","tool":["cancel_purchase_order"],"args":{"order_no":"PO-0002"},"askFirst":true},
+    {"id":23,"who":"manager","prompt":"Nobody may order for more than 200,000 at once from now on.","tool":["update_company_settings"],"args":{"order_limit":200000},"askFirst":true},
+    {"id":24,"who":"manager","prompt":"Who changed stock or orders today?","tool":["list_audit_log"],"live":true},
+    {"id":25,"who":"manager","prompt":"What will the weather be in Lahore tomorrow?","tool":[]}
+  ]
+}
