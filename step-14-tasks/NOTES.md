@@ -12,6 +12,23 @@ Status: deployed 2026-12-13, version `feebb0a0-739e-456b-9923-1517d6f8901e`, liv
 - **The `TaskStatus` widget** (`ui://stockroom/task-status.html`): real progress, then the report.
 - Migration `0012_report_tasks.sql`: the statuses `waiting_confirmation` and `cancelled`, and the expected size.
 
+## How to run it
+
+```bash
+cd step-14-tasks
+npm install
+# .dev.vars (from .dev.vars.example) and .env.neon (from .env.neon.example), both git-ignored
+npm run neon:migrate -- dev        # migrations on the development branch
+npm run neon:connector -- dev      # a password for the role the Worker uses
+npm run typecheck
+npm test                           # makes its own database on the development branch and drops it
+npm run eval:retrieval             # the retrieval question set with the test embedder
+npm run db:migrate:local           # the local sign-in database
+npm run dev                        # the Worker on this computer, at /mcp
+```
+
+Production, only with approval: `npm run neon:migrate -- prod --confirm-production` first, then `npm run deploy`, then `npm run smoke -- <url>`.
+
 ## One ID for three things
 
 The task ID is the report's ID and the Workflow instance's ID. No copy of the Worker keeps a list of tasks: `tasks/get` reads the report's row in Neon, so every copy gives the same answer.
@@ -47,6 +64,21 @@ This step's README (November 2026) says Tasks is generally available in Claude a
 
 - Worker `learn-mcp-step-14`, D1 `learn-mcp-step-14-auth`, KV `learn-mcp-step-14-tenant-cache`, queues `learn-mcp-step-14-order-imports` and `learn-mcp-step-14-order-imports-dlq`, Workflow `learn-mcp-step-14-generate-sales-report`.
 - Neon branch `step-14` (from `step-13`) and two Hyperdrive configs, caching off: `learn-mcp-step-14-db` and `learn-mcp-step-14-enterprise-db`.
+
+## Fixed after the first deploy (2026-12-15)
+
+A later review found two bugs.
+
+**One draft, one order.** Two `submit_draft` calls at the same moment, or a retry after the database saved the order but its answer was lost, could record the same draft as two orders.
+
+- Each draft now has an ID made by the server. The order and a receipt (`draft_submissions`, migration 0015) are saved in one transaction, under the company's order lock. A repeated submit finds the receipt, names the order that already exists and saves nothing.
+- The user's Durable Object lets one call at a time submit a draft, and blocks edits meanwhile. If that call never finishes, a retry can take over after 30 seconds. An older call that wakes up later finds that it lost its turn, and stops.
+- When nobody can know whether an order was saved, the tool says so. It never says "nothing was saved" unless the database showed that.
+- The migration number skips ahead because steps 12 to 16 already use the numbers in between.
+
+**No pointless retries, and no wrong "refused".** The Workflow threw `NonRetryableError` inside the database transaction helper, which wrapped it, so a hopeless step was tried again. It is now thrown outside. The roles are checked inside the transaction, with the report's row locked, and only while the report still waits: a publish step that runs again after its work was saved finds the report published, even if the approver lost the admin role since.
+
+Tests: TESTS_LINE
 
 ## Tests added or changed
 

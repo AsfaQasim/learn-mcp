@@ -3,7 +3,7 @@ import { Client } from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { copyDemoData } from "../../scripts/lib/seed";
 import { forTenant } from "../../src/db";
-import { flowFetch, newCaller, reconnect, type Caller } from "../callers";
+import { flowFetch, newCaller, outboxLink, reconnect, testIp, verifyEmail, type Caller } from "../callers";
 import { asCaller, BASE, callTool, rpc, textOf, type RpcReply } from "../mcp";
 import { orgOf, seedCompany, withTestDb } from "../pg";
 import { loadPolicies } from "../policy-fixture";
@@ -300,6 +300,7 @@ describe("a company's life: roles, invitations and removal", () => {
     const invite = ok(await tool(A, "invite_member", { email: M.email })) as { acceptUrl: string; existing: boolean };
     expect(invite.existing).toBe(false);
     const invitationId = new URL(invite.acceptUrl).searchParams.get("id") ?? "";
+    await verifyEmail(M); // only a verified address may accept (README; see the describe below)
     const accepted = await flowFetch(`${BASE}/api/auth/organization/accept-invitation`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: BASE, cookie: M.cookie },
@@ -336,6 +337,8 @@ describe("a company's life: roles, invitations and removal", () => {
     const again = ok(await tool(A, "invite_member", { email: invited })) as { acceptUrl: string; existing: boolean };
     expect(again).toMatchObject({ existing: true, acceptUrl: invite.acceptUrl });
     const stranger = await newCaller("tenant-stranger");
+    // Verified, so the refusal below is about the address not matching, not about verification.
+    await verifyEmail(stranger);
     const res = await flowFetch(`${BASE}/api/auth/organization/accept-invitation`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: BASE, cookie: stranger.cookie },
@@ -355,5 +358,61 @@ describe("a company's life: roles, invitations and removal", () => {
     expect(textOf(reply)).toMatch(/reconnect/i);
     const tools = ((await rpc(1, "tools/list", {}, asCaller(A.accessToken))).result?.tools ?? []).map((t) => t.name);
     expect(tools.filter((t) => /switch|set_active|select_company/.test(t))).toEqual([]);
+  });
+});
+
+describe("invitations need a verified email (README: accept only for a signed-in user whose verified email matches)", () => {
+  const acceptAs = (cookie: string, invitationId: string) =>
+    flowFetch(`${BASE}/api/auth/organization/accept-invitation`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: BASE, cookie },
+      body: JSON.stringify({ invitationId }),
+    });
+  const idOf = (invite: { acceptUrl: string }) => new URL(invite.acceptUrl).searchParams.get("id") ?? "";
+
+  it("an unverified invitee with the right email is refused, then accepted after opening the emailed link", async () => {
+    const V = await newCaller("tenant-verify");
+    const invitationId = idOf(ok(await tool(A, "invite_member", { email: V.email })) as { acceptUrl: string });
+
+    const refused = await acceptAs(V.cookie, invitationId);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { code?: string }).code).toBe("EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION");
+    // Still not a member of A: asking to connect to A gives a token for V's own company, never A's.
+    expect(orgOf(await reconnect(V.email, { companyId: orgOf(A) }))).not.toBe(orgOf(A));
+
+    await verifyEmail(V);
+    const accepted = await acceptAs(V.cookie, invitationId);
+    expect(accepted.status, await accepted.clone().text()).toBe(200);
+    expect(orgOf(await reconnect(V.email, { companyId: orgOf(A) }))).toBe(orgOf(A));
+  });
+
+  it("a signed-in user cannot have a link sent to an address that isn't theirs", async () => {
+    const W = await newCaller("tenant-wrong-address");
+    const victim = `victim-${crypto.randomUUID().slice(0, 8)}@example.test`;
+    const res = await flowFetch(`${BASE}/api/auth/send-verification-email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: BASE, cookie: W.cookie, "cf-connecting-ip": testIp() },
+      body: JSON.stringify({ email: victim, callbackURL: "/accept-invitation" }),
+    });
+    expect(res.status).toBe(400);
+    await expect(outboxLink(victim)).rejects.toThrow(/no email was sent/);
+  });
+
+  it("a tampered link verifies nobody, and the invitation stays refused", async () => {
+    const T = await newCaller("tenant-tamper");
+    const invitationId = idOf(ok(await tool(A, "invite_member", { email: T.email })) as { acceptUrl: string });
+    const sent = await flowFetch(`${BASE}/api/auth/send-verification-email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: BASE, cookie: T.cookie, "cf-connecting-ip": testIp() },
+      body: JSON.stringify({ email: T.email, callbackURL: "/accept-invitation" }),
+    });
+    expect(sent.status).toBe(200);
+    const link = new URL(await outboxLink(T.email));
+    const token = link.searchParams.get("token") ?? "";
+    expect(token.length).toBeGreaterThan(20);
+    // Change one character of the signed token.
+    link.searchParams.set("token", token.slice(0, -2) + (token.endsWith("A") ? "B" : "A") + token.slice(-1));
+    await flowFetch(link.toString(), { redirect: "manual", headers: { "cf-connecting-ip": testIp() } });
+    expect((await acceptAs(T.cookie, invitationId)).status).toBe(403);
   });
 });

@@ -72,6 +72,8 @@ export default defineConfig(async () => {
             // Tests never read .dev.vars: a fixed local origin and a test-only secret.
             BETTER_AUTH_URL: "http://localhost:8787",
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
+            // Verification emails go to a KV outbox the tests read (allowed on localhost only).
+            EMAIL_PROVIDER: "test",
             // The deterministic test embedder (src/embed.ts), never bge-m3.
             EMBEDDINGS_MODE: "test",
           },

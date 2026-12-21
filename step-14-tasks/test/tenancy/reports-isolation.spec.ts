@@ -2,7 +2,7 @@ import { introspectWorkflowInstance } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ReportView } from "../../src/reports";
-import { flowFetch, newCaller, reconnect, type Caller } from "../callers";
+import { flowFetch, type Caller, newCaller, reconnect, verifyEmail } from "../callers";
 import { asCaller, BASE, callTool, textOf, type RpcReply } from "../mcp";
 import { loadTinyCompany, orgOf } from "../pg";
 import { peekClaims } from "../oauth-flow";
@@ -29,6 +29,7 @@ beforeAll(async () => {
   await loadTinyCompany(orgOf(B));
   // A also joins B's company as a member: one user, two companies.
   const invite = (await tool(B, "invite_member", { email: A.email })).result?.structuredContent as { acceptUrl: string };
+  await verifyEmail(A); // invitations need a verified email (S07-22)
   const accepted = await flowFetch(`${BASE}/api/auth/organization/accept-invitation`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: BASE, cookie: A.cookie },

@@ -29,13 +29,14 @@ describe("migrations", () => {
       { version: "0010", name: "0010_order_imports.sql" },
       { version: "0011", name: "0011_sales_reports.sql" },
       { version: "0012", name: "0012_report_tasks.sql" },
+      { version: "0015", name: "0015_draft_submissions.sql" },
     ]);
   });
 
   it("running them again changes nothing", async () => {
     const result = await withTestDb((client) => migrate(client, env.TEST_NEON_MIGRATIONS));
     expect(result.applied).toEqual([]);
-    expect(result.skipped).toHaveLength(12);
+    expect(result.skipped).toHaveLength(13);
   });
 
   it("refuses to continue when an applied migration was edited", async () => {

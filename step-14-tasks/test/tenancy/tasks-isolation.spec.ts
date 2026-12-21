@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { flowFetch, newCaller, reconnect, type Caller } from "../callers";
+import { flowFetch, type Caller, newCaller, reconnect, verifyEmail } from "../callers";
 import { asCaller, BASE, callTool, rpcAs, TASKS_CLIENT } from "../mcp";
 import { loadTinyCompany, orgOf } from "../pg";
 
@@ -40,6 +40,7 @@ beforeAll(async () => {
   await loadTinyCompany(orgOf(B));
   // A also joins B's company as a member, so A's tasks there have a colleague: B, its admin.
   const invite = (await callTool(1, "invite_member", { email: A.email }, asCaller(B.accessToken))).result?.structuredContent as { acceptUrl: string };
+  await verifyEmail(A); // invitations need a verified email (S07-22)
   const accepted = await flowFetch(`${BASE}/api/auth/organization/accept-invitation`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: BASE, cookie: A.cookie },

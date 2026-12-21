@@ -32,6 +32,14 @@ export class DatabaseError extends Error {
   }
 }
 
+/** The connection failed while COMMIT was in flight; the database outcome is unknown. */
+export class CommitUnknown extends DatabaseError {
+  constructor(cause: DatabaseError) {
+    super(cause.operation, cause.code, "commit not confirmed");
+    this.name = "CommitUnknown";
+  }
+}
+
 /**
  * A refusal the tool shows to the model as a recoverable error ("customer not found").
  * Throwing it inside forTenant still rolls the transaction back; forTenant passes it on
@@ -70,6 +78,13 @@ function wrap(operation: string, error: unknown): DatabaseError | Rejection {
 }
 
 /**
+ * A PostgreSQL error response is definite; a transport loss during COMMIT is not. Nor are the
+ * system (58) and internal (XX) error classes, which can follow a commit that was written.
+ */
+export const commitWasAnswered = (code: string | undefined) =>
+  code !== undefined && code !== "40003" && /^(?=.*\d)[0-9A-Z]{5}$/.test(code) && !/^(08|57|58|XX)/.test(code);
+
+/**
  * Runs `work` inside one transaction for one company, then commits.
  * Rolls back on any error. The connection is always closed.
  */
@@ -93,6 +108,7 @@ export async function forTenant<T>(
   });
 
   let open = false;
+  let committing = false;
   try {
     await client.connect();
     await client.query(mode === "read" ? "BEGIN READ ONLY" : "BEGIN");
@@ -103,13 +119,15 @@ export async function forTenant<T>(
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [ctx.orgId]);
     const query: Query = async (sql, params = []) => (await client.query(sql, params as unknown[])).rows;
     const result = await work(query);
+    committing = true;
     await client.query("COMMIT");
     open = false;
     return result;
   } catch (error) {
     // Explicit ROLLBACK, so the pooled connection goes back clean even if Hyperdrive keeps it.
     if (open) await client.query("ROLLBACK").catch(() => {});
-    throw wrap(operation, error);
+    const wrapped = wrap(operation, error);
+    throw committing && wrapped instanceof DatabaseError && !commitWasAnswered(wrapped.code) ? new CommitUnknown(wrapped) : wrapped;
   } finally {
     closing = true;
     await client.end().catch(() => {});
