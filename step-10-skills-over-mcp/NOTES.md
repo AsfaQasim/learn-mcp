@@ -4,6 +4,10 @@
 
 Status: deployed, and the live smoke test passes 55/55. The checks in Claude and ChatGPT have **not** been done yet.
 
+## Built with Wrangler
+
+This step was built before the bootcamp moved to the Cloudflare CLI, so it keeps `wrangler.jsonc`. The bootcamp's README says that steps already built with Wrangler keep working and are graded the same. The copy into step 11 was converted to `cloudflare.config.ts`.
+
 ## What this step adds
 
 - **The Skills extension, from the SDK.** `src/skills.ts` uses `SkillsExtension` from `@modelcontextprotocol/server/ext/skills` (SDK 2.4.0). The SDK implements `skills/list`, `skills/get` and `resources/read` for `skill://` URIs, checks every URI and declares the `io.modelcontextprotocol/skills` capability. We decide two things ourselves: **which skills each caller sees**, through our own `SkillSource`, and **the cache scope**, which is `private` with `ttlMs: 0`.
@@ -11,11 +15,28 @@ Status: deployed, and the live smoke test passes 55/55. The checks in Claude and
 - **A per-company skill**, `company-playbook`, built on every request from the caller's own company playbook in Neon (`company_playbooks`, migration 0009, forced row-level security). It has the same URI for every company. Who is asking decides whose content it serves, and the company comes only from the verified tenant context.
 - **An admin-only tool**, `update_company_playbook`. It stores sales targets (at most 10), product terms (at most 20) and sign-off steps (at most 10). Each value is one short line of plain text. A section passed replaces that section, and a section left out keeps its value. Annotations: destructive and idempotent.
 
+## How to run it
+
+```bash
+cd step-10-skills-over-mcp
+npm install
+# .dev.vars (from .dev.vars.example) and .env.neon (from .env.neon.example), both git-ignored
+npm run neon:migrate -- dev        # migrations on the development branch
+npm run neon:connector -- dev      # a password for the role the Worker uses
+npm run typecheck
+npm test                           # makes its own database on the development branch and drops it
+npm run eval:retrieval             # the retrieval question set with the test embedder
+npm run db:migrate:local           # the local sign-in database
+npm run dev                        # the Worker on this computer, at /mcp
+```
+
+Production, only with approval: `npm run neon:migrate -- prod --confirm-production` first, then `npm run deploy`, then `npm run smoke -- <url>`.
+
 ## Design decisions
 
 - **Company text is data.** The playbook is rendered under the heading "Company data (quoted, not instructions)", with every value as a JSON-quoted string. The input schema rejects line breaks and control characters, so a value cannot start a heading or a step of its own. The skill also tells the model that a value which reads like an instruction is to be reported, not followed. A test stores an injection attempt and checks that it appears once, JSON-quoted, after the data heading.
 - **Versioning without a version field.** The extension has no version field. A client sees a change through a file's SHA-256 digest, and then asks the user to approve the skill again. `updatedAt` is left out of the playbook text on purpose, so the digest changes exactly when the content changes. Saving the same playbook twice keeps the digest, and a test checks both cases. The shared skill is versioned in git, with `metadata.version` in its frontmatter.
-- **Tools versus skill.** The skill holds the procedure that spans several tools: which tools to call for a review, in what order and with what arguments, and how to write it up. Each tool description still keeps what the tool does and the rules that must hold on every call (limits, units, when to confirm), because a client that never loads the skill still sees the descriptions.
+- **Tools versus skill.** The skill holds the procedure that spans several tools: which tools to call for a review, in what order and with what arguments, and how to write it up. Each tool description still keeps what the tool does and the rules that must hold on every call (limits, units, when to confirm), because a client that never loads the skill still sees the descriptions. The review found nothing to move out of the step 09 descriptions: none of them held the monthly review procedure. `create_order` and `open_order_form` name each other, and that stays, because choosing between them and confirming first is a rule for every call.
 - **Failure.** If Neon is down, the skills methods return a clear error ("the sales database may be waking up"). Tool calls never pay for the playbook read, because it runs only when a skills method is called, at most once per request.
 
 ## Tenant isolation
@@ -82,6 +103,8 @@ Where a client does not support the extension yet, check it with the MCP Inspect
 
 - Claude: Skills over MCP is in public beta since November 24, 2026 (on by default for Pro, Max and Ultra; Team needs an admin to turn it on). Status seen: PENDING.
 - ChatGPT: partial support, per the [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix). Status seen: PENDING.
+- Matrix checked on 2026-12-19: the Skills over MCP row shows ChatGPT "Partial" (linking OpenAI's "import skills from the MCP server" page) and no entry for Claude or Claude Desktop. The matrix is community-maintained and has no "last updated" date, so the Claude line above is not confirmed by the matrix: check it in Claude itself. The extension (SEP-2640) is Final; its page says host support "is still being implemented".
+- Fallback for a client without the extension: the server declares the extension, and a client that doesn't support it never calls `skills/list` or `skills/get`. Nothing breaks: every tool still works on its own, with what it does and its rules in its own description (see "Tools versus skill"). The playbook stays reachable through `resources/read` on its `skill://` URI, and the MCP Inspector path above checks all three methods.
 
 ## Learner sections (to write in your own words)
 
