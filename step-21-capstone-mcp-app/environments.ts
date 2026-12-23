@@ -38,7 +38,7 @@ export const environments = {
     origin: `https://learn-mcp-step-21-staging.${SUBDOMAIN}`,
     domains: [],
     d1: "1ebde591-8cf4-48e0-96c9-93a65bf9b552",
-    hyperdrive: "REPLACE_WITH_STEP_21_STAGING_HYPERDRIVE_ID",
+    hyperdrive: "90a35a9ed5b84266b5190b0abcfdd6e3",
     rateLimitNamespace: "2102",
   },
   production: {
@@ -48,7 +48,9 @@ export const environments = {
     origin: `https://learn-mcp-step-21.${SUBDOMAIN}`,
     domains: [],
     d1: "c789f2b0-50ed-454d-9f47-47cffe50af16",
-    hyperdrive: "90a35a9ed5b84266b5190b0abcfdd6e3",
+    // The first config (90a35a9e...) serves staging since 23 Dec. Production needs its own:
+    // npm run hyperdrive:create -- --confirm-production, then its ID here.
+    hyperdrive: "REPLACE_WITH_STEP_21_PRODUCTION_HYPERDRIVE_ID",
     rateLimitNamespace: "2101",
   },
 } satisfies Record<string, Environment>;

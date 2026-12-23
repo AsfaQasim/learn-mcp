@@ -1,4 +1,6 @@
-**Live URL:** PENDING. Not deployed yet. It will be `https://learn-mcp-step-21.asfaqasim145.workers.dev/mcp`.
+**Live URL:** PENDING. Production is not deployed yet. It will be `https://learn-mcp-step-21.asfaqasim145.workers.dev/mcp`.
+
+**Staging:** `https://learn-mcp-step-21-staging.asfaqasim145.workers.dev/mcp` (Worker `learn-mcp-step-21-staging`, version `9ed6d9a9-106a-4467-aedf-d36c66c8f667`, deployed 2026-12-23). Neon branch `step-21-staging`, its own D1 and Hyperdrive. Live smoke test with the staging sample data (`--seed staging`): 34 PASS, 0 FAIL; the staff, approval-refusal and removal checks were skipped (no invitee email yet).
 
 # Step 21: Stockroom Inventory
 
