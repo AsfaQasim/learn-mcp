@@ -1,8 +1,8 @@
-**Live MCP URL:** https://learn-mcp-step-10.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-10`, version `1bdcf051-4674-4fd2-b75f-62e81e0a4360`, deployed 2026-12-11)
+**Live MCP URL:** https://learn-mcp-step-10.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-10`, version `d21eca59-c896-47be-96e6-2de79c5b9f01`, deployed 2026-12-21)
 
 # Step 10 notes: Skills over MCP
 
-Status: deployed, and the live smoke test passes 55/55. The checks in Claude and ChatGPT have **not** been done yet.
+Status: deployed, and the live smoke test on this version passes 33 checks (2026-12-21, without demo-data and invitation checks). The fuller 55/55 run below was on the previous version. The checks in Claude and ChatGPT have **not** been done yet.
 
 ## Built with Wrangler
 

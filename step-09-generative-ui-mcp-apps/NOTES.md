@@ -1,4 +1,4 @@
-**Live MCP URL:** https://learn-mcp-step-09.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-09`, version `140a2df5-8157-4938-964f-2b8e857deb60`, deployed 2026-12-11)
+**Live MCP URL:** https://learn-mcp-step-09.asfaqasim145.workers.dev/mcp (Worker `learn-mcp-step-09`, version `43e68008-11c9-4095-b5f6-c3c7bbc711e0`, deployed 2026-12-21)
 
 # Step 09 notes: generative UI with MCP Apps
 
