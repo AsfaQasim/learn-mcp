@@ -40,13 +40,14 @@ describe("email sender configuration (src/email.ts)", () => {
       expect(url).toBe("https://api.brevo.com/v3/smtp/email");
       expect(init?.method).toBe("POST");
       expect(init?.headers).toMatchObject({ "api-key": "test-only-key", "content-type": "application/json" });
-      expect(JSON.parse(String(init?.body))).toMatchObject({
+      const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(payload).toMatchObject({
         sender: { email: "noreply@example.test", name: "Stockroom" },
         to: [{ email: "ayesha@example.test" }],
         subject: message.subject,
         textContent: message.text,
-        htmlContent: message.html,
       });
+      expect(payload).not.toHaveProperty("htmlContent");
     } finally {
       fetchMock.mockRestore();
     }

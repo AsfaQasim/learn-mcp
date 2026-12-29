@@ -95,7 +95,9 @@ export function emailSender(config: EmailConfig): SendEmail {
       const res = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: { "api-key": key, "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ sender: { email: from, name: "Stockroom" }, to: [{ email: m.to }], subject: m.subject, textContent: m.text, htmlContent: m.html }),
+        // Brevo accepts one body type per request. The plain text includes the full
+        // signed verification URL, so it stays usable in every mail client.
+        body: JSON.stringify({ sender: { email: from, name: "Stockroom" }, to: [{ email: m.to }], subject: m.subject, textContent: m.text }),
       });
       // The status only: Brevo's error body can echo the address, which must not reach the logs.
       if (!res.ok) throw new Error(`The email service refused the message (HTTP ${res.status}).`);
