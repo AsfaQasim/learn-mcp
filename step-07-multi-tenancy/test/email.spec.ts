@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EmailNotConfigured, emailSender, testOutboxKey, verificationEmail, type EmailConfig } from "../src/email";
 
 // Which email service sends the verification link is configuration. These checks make sure a
@@ -28,6 +28,41 @@ describe("email sender configuration (src/email.ts)", () => {
     const send = emailSender(base({ provider: "cloudflare", from: "noreply@example.test", binding: { send: async (m) => void sent.push(m) } }));
     await send(verificationEmail("ayesha@example.test", "https://x.example.test/api/auth/verify-email?token=t"));
     expect(sent).toEqual([expect.objectContaining({ from: "noreply@example.test", to: "ayesha@example.test", subject: "Verify your email address for Stockroom" })]);
+  });
+
+  it("sends a verification link through Brevo with the configured sender", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 201 }));
+    try {
+      const message = verificationEmail("ayesha@example.test", "https://x.example.test/api/auth/verify-email?token=t");
+      await emailSender(base({ provider: "brevo", from: "noreply@example.test", brevoApiKey: "test-only-key" }))(message);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe("https://api.brevo.com/v3/smtp/email");
+      expect(init?.method).toBe("POST");
+      expect(init?.headers).toMatchObject({ "api-key": "test-only-key", "content-type": "application/json" });
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        sender: { email: "noreply@example.test", name: "Stockroom" },
+        to: [{ email: "ayesha@example.test" }],
+        subject: message.subject,
+        textContent: message.text,
+        htmlContent: message.html,
+      });
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("does not reveal Brevo's response body when sending fails", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("sensitive recipient detail", { status: 400 }));
+    try {
+      const send = emailSender(base({ provider: "brevo", from: "noreply@example.test", brevoApiKey: "test-only-key" }));
+      const error = await send(verificationEmail("ayesha@example.test", "https://x.example.test/verify")).then(() => null, (reason: unknown) => reason);
+      expect(error).toBeInstanceOf(Error);
+      expect(String(error)).toContain("HTTP 400");
+      expect(String(error)).not.toContain("sensitive recipient detail");
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it("the test outbox works on localhost, and the email holds the link once in text and HTML-escaped", async () => {

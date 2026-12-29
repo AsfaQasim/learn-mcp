@@ -13,9 +13,10 @@ export default defineConfig({
 		env: {
 			BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-07.asfaqasim145.workers.dev"),
 			BETTER_AUTH_SECRET: bindings.secret(),
-			// Which service sends the verification email (src/email.ts). "none" until one is set up:
-			// invitations then can't be accepted, because no address can be verified.
-			EMAIL_PROVIDER: bindings.text("none"),
+			// The learner uploaded this secret to the live Worker; its value is never stored here.
+			BREVO_API_KEY: bindings.secret(),
+			EMAIL_PROVIDER: bindings.text("brevo"),
+			EMAIL_FROM: bindings.text("asfaqasim145@gmail.com"),
 			AUTH_DB: bindings.d1({
 				name: "learn-mcp-step-07-auth",
 				id: "5c7267e1-2e29-4284-bb32-19f12e219299",
